@@ -1,0 +1,962 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<!-- Privacy lock: the page may only talk to its own folder. No third-party hosts, no uploads, no analytics. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#0d1117">
+<title>Scan Anonymiser</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1f2630;--line:#2d3642;--text:#e6edf3;--mut:#8b98a7;--acc:#4cc9f0;--ok:#3fb950;--warn:#f2b84b;--bad:#ff6b6b;--ocr:#ffd166;--heur:#f4a261}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,17,23,.95);z-index:5}
+header h1{font-size:18px;margin:0}
+header .lock{font-size:12px;color:var(--ok);border:1px solid #23462c;background:#102016;padding:3px 8px;border-radius:99px}
+header .sp{flex:1}
+button,.btn{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;touch-action:manipulation;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button:hover,.btn:hover{border-color:#46566a}
+button.on{background:#0f3646;border-color:var(--acc);color:#bdefff}
+button.pri{background:#136b87;border-color:#1b89ad}
+button.good{background:#1d5f2c;border-color:#2c8a41}
+button:disabled{opacity:.45;cursor:not-allowed}
+.wrap{display:grid;grid-template-columns:1fr 340px;gap:14px;padding:14px;max-width:1500px;margin:0 auto}
+@media (max-width:900px){.wrap{grid-template-columns:1fr;padding:10px}}
+#drop{border:2px dashed #3a4656;border-radius:14px;padding:28px 16px;text-align:center;background:var(--panel);cursor:pointer}
+#drop.drag{border-color:var(--acc);background:#10232b}
+#drop.compact{padding:10px;font-size:14px}
+#drop.compact .big{display:none}
+#drop .big{font-size:20px;margin-bottom:6px}
+#drop small{color:var(--mut)}
+#thumbs{display:flex;gap:8px;overflow-x:auto;padding:10px 2px}
+.thumb{position:relative;flex:0 0 auto;width:92px;height:72px;border-radius:8px;border:2px solid var(--line);overflow:hidden;cursor:pointer;background:#000}
+.thumb.sel{border-color:var(--acc)}
+.thumb canvas{width:100%;height:100%;object-fit:contain;display:block}
+.badge{position:absolute;left:3px;top:3px;font-size:11px;padding:1px 5px;border-radius:6px;background:#000c;font-weight:600}
+.badge.w{color:#111;background:var(--warn)}
+.badge.b{color:#fff;background:var(--bad)}
+.badge.ok{color:#fff;background:var(--ok)}
+.badge.run{color:#bdefff}
+.badge2{position:absolute;right:3px;bottom:3px;font-size:11px;padding:1px 5px;border-radius:6px;background:var(--ok);color:#fff}
+.toolbar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.toolbar .sep{width:1px;background:var(--line);margin:0 4px}
+.stage{background:#05070a;border:1px solid var(--line);border-radius:12px;display:flex;justify-content:center;align-items:center;min-height:240px;overflow:hidden;position:relative}
+#view{display:block;max-width:100%;touch-action:none;cursor:crosshair}
+.empty{color:var(--mut);padding:40px;text-align:center}
+#status{margin-top:8px;font-size:14px;min-height:22px}
+.alert{padding:8px 10px;border-radius:8px;margin-top:6px;font-size:14px}
+.alert.w{background:#3a2e12;border:1px solid #6d5317;color:#ffe2a3}
+.alert.b{background:#3d1515;border:1px solid #7a2a2a;color:#ffc9c9}
+.alert.i{background:#11283a;border:1px solid #1f4d6e;color:#cfe9ff}
+aside{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.card h3{margin:0 0 8px;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.row{display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap}
+.row label{flex:1;min-width:120px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=text],select{font:inherit;background:#0b0f14;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%}
+.sl{display:grid;grid-template-columns:62px 1fr 42px;gap:8px;align-items:center;margin:4px 0}
+.sl span:last-child{text-align:right;color:var(--mut);font-variant-numeric:tabular-nums}
+.hint{font-size:12.5px;color:var(--mut)}
+#sugs{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:6px}
+#sugs:empty{display:none}
+.sug{display:flex;gap:8px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line);font-size:13px}
+.sug:last-child{border-bottom:0}
+.sug .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,Menlo,monospace}
+.dot{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
+.actions{display:flex;flex-direction:column;gap:8px}
+.actions button{justify-content:center}
+footer{max-width:1500px;margin:0 auto;padding:6px 16px 40px;color:var(--mut);font-size:13px}
+footer li{margin:3px 0}
+.modal{position:fixed;inset:0;background:#000c;display:none;z-index:20;align-items:center;justify-content:center;padding:12px}
+.modal.open{display:flex}
+.mbox{background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:min(1000px,100%);max-height:100%;overflow:auto;padding:14px;width:100%}
+.mbox h2{margin:0 0 8px;font-size:18px}
+.mbox img{max-width:100%;max-height:60vh;display:block;margin:8px auto;border-radius:6px;background:#000}
+.mrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.prog{height:4px;background:#222b36;border-radius:4px;overflow:hidden;margin-top:6px}
+.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.dllist a{display:block;color:var(--acc);margin:3px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Scan Anonymiser</h1>
+  <span class="lock" title="Images are processed in this browser only. The page's security policy blocks any connection outside this site.">🔒 On-device only</span>
+  <span class="sp"></span>
+  <button id="btnSaveAll" class="good" disabled>Save all…</button>
+</header>
+
+<div class="wrap">
+<main>
+  <div id="drop" tabindex="0" role="button" aria-label="Add images">
+    <div class="big">Drop scan images here or tap to choose</div>
+    <div>JPG · PNG · WebP · HEIC/HEIF · DICOM (.dcm)</div>
+    <small>Nothing is uploaded. Images stay on this device.</small>
+    <input id="file" type="file" multiple accept="image/*,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
+  </div>
+  <div id="thumbs"></div>
+
+  <div class="toolbar" id="toolbar">
+    <button id="mBox" class="on" title="Drag to draw a black box. Tap a suggestion to keep or remove it.">▭ Black box</button>
+    <button id="mCrop" title="Drag to choose the part to keep. Everything outside is thrown away.">⌗ Crop to render</button>
+    <span class="sep"></span>
+    <button id="bUndo">↶ Undo box</button>
+    <button id="bClearBoxes">Clear boxes</button>
+    <button id="bClearCrop">Clear crop</button>
+    <span class="sep"></span>
+    <button id="bPreview" title="Show exactly what will be saved">👁 Preview output</button>
+  </div>
+  <div class="stage" id="stage"><div class="empty" id="emptyMsg">Add an image to start.</div><canvas id="view" hidden></canvas></div>
+  <div id="status"></div>
+</main>
+
+<aside>
+  <div class="card">
+    <h3>Layout</h3>
+    <div class="row"><label><input type="checkbox" id="ownLayout"> Masks for this image only</label></div>
+    <div class="hint" id="layoutHint">Bands, boxes and crop apply to every image.</div>
+    <div class="sl"><span>Top</span><input type="range" id="bTop" min="0" max="40" step="0.5"><span id="vTop"></span></div>
+    <div class="sl"><span>Bottom</span><input type="range" id="bBottom" min="0" max="40" step="0.5"><span id="vBottom"></span></div>
+    <div class="sl"><span>Left</span><input type="range" id="bLeft" min="0" max="40" step="0.5"><span id="vLeft"></span></div>
+    <div class="sl"><span>Right</span><input type="range" id="bRight" min="0" max="40" step="0.5"><span id="vRight"></span></div>
+    <div class="row"><button id="bResetBands">Reset bands</button></div>
+  </div>
+
+  <div class="card">
+    <h3>Text finder</h3>
+    <div class="row"><label><input type="checkbox" id="ocrAuto"> Scan for text automatically</label></div>
+    <div class="row"><label><input type="checkbox" id="ocrThorough"> Thorough (2 passes, slower)</label></div>
+    <div class="row"><label><input type="checkbox" id="heurOn"> Also flag bright text-like marks outside the scan</label></div>
+    <div class="row"><label>Sensitivity</label><select id="ocrSens" style="width:auto"><option value="normal">Normal</option><option value="high">High (more boxes)</option></select></div>
+    <div class="row"><button id="bOcr">Scan this image</button><button id="bOcrAll">Scan all</button></div>
+    <div class="prog"><i id="ocrProg"></i></div>
+    <div class="row"><button id="bSugOn">Keep all</button><button id="bSugOff">Remove all</button></div>
+    <div id="sugs"></div>
+    <p class="hint">The text finder is a helper, not a guarantee. It can miss small, faint or stylised text. Check every image by eye. <span style="color:var(--ocr)">■</span> read text · <span style="color:var(--heur)">■</span> text-like mark · tap a box on the image to keep or remove it.</p>
+  </div>
+
+  <div class="card">
+    <h3>Watermark</h3>
+    <div class="row"><label><input type="checkbox" id="wmOn"> Add watermark</label></div>
+    <input type="text" id="wmText" placeholder="@yourhandle" maxlength="60">
+    <div class="row"><label>Corner</label><select id="wmCorner" style="width:auto"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option><option value="c">Centre</option></select></div>
+    <div class="sl"><span>Size</span><input type="range" id="wmSize" min="1.5" max="10" step="0.5"><span id="vWmSize"></span></div>
+    <div class="sl"><span>Opacity</span><input type="range" id="wmOpacity" min="10" max="100" step="5"><span id="vWmOp"></span></div>
+  </div>
+
+  <div class="card actions">
+    <button id="bReview" class="pri" disabled>Review &amp; save this image</button>
+    <button id="bRemove" disabled>Remove this image from the list</button>
+  </div>
+</aside>
+</div>
+
+<footer>
+  <ul>
+    <li><b>Check every image by eye before posting.</b> Auto bands and the text finder help, but they can miss things such as names in unusual places, handwriting on paper, or reflections in a photo of a screen.</li>
+    <li><b>Metadata removed.</b> Every image is saved as a fresh JPEG drawn from pixels only: no EXIF, GPS, timestamps, device info, DICOM tags or original file name. Files get random names like <code>scan-3fa91c.jpg</code>.</li>
+    <li><b>Irreversible.</b> Black areas replace the original pixels in the saved file. They can't be lifted or unmasked. Cropping discards everything outside the crop.</li>
+    <li><b>On-device only.</b> Images are never uploaded. The page's security policy blocks connections to any other site, and there are no analytics.</li>
+  </ul>
+</footer>
+
+<div class="modal" id="review" role="dialog" aria-modal="true">
+  <div class="mbox">
+    <h2>Review: exactly what will be saved</h2>
+    <div id="rvAlerts"></div>
+    <img id="rvImg" alt="Output preview">
+    <div class="hint" id="rvInfo"></div>
+    <div class="row"><label><input type="checkbox" id="rvChecked"> I've checked this image by eye. No names, IDs, dates, clinic names or faces are visible.</label></div>
+    <div class="mrow">
+      <button id="rvShare" class="good" disabled>Share / Save to Photos</button>
+      <a id="rvDl" class="btn pri" aria-disabled="true">Download JPEG</a>
+      <button id="rvClose">Back to editing</button>
+    </div>
+    <p class="hint">On a phone, "Share / Save to Photos" opens the share sheet. If neither button works in your app, long-press the image above and choose Save, or open this page in Safari or Chrome.</p>
+  </div>
+</div>
+
+<div class="modal" id="saveall" role="dialog" aria-modal="true">
+  <div class="mbox">
+    <h2>Save all images</h2>
+    <div id="saAlerts"></div>
+    <div class="prog"><i id="saProg"></i></div>
+    <div id="saInfo" class="hint"></div>
+    <div class="mrow">
+      <a id="saZip" class="btn pri" aria-disabled="true">Download ZIP</a>
+      <button id="saShare" class="good" disabled>Share all / Save to Photos</button>
+      <button id="saClose">Close</button>
+    </div>
+    <div class="dllist" id="saList"></div>
+  </div>
+</div>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/dicomParser.min.js"></script>
+<script src="vendor/tesseract.min.js"></script>
+<script>
+'use strict';
+(() => {
+const $ = id => document.getElementById(id);
+const BASE = new URL('vendor/', location.href).href;
+const DEFAULT_BANDS = {top:10, bottom:4, left:0, right:0};
+const LS_KEY = 'scanAnonymiser.settings.v2';
+
+// ---------- settings (no image data is ever stored) ----------
+const settings = Object.assign({
+  bands: {...DEFAULT_BANDS},
+  wm: {on:false, text:'', corner:'br', size:3.5, opacity:70},
+  ocr: {auto:true, thorough:true, heur:true, sens:'normal'}
+}, (() => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { return {}; } })());
+settings.bands = Object.assign({...DEFAULT_BANDS}, settings.bands);
+const saveSettings = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(settings)); } catch {} };
+
+// ---------- state ----------
+const state = {
+  images: [], sel: -1, mode: 'box', preview: false,
+  global: { boxes: [], crop: null },  // bands for the global layout live in settings.bands
+};
+let uid = 0;
+const cur = () => state.images[state.sel];
+const layoutOf = img => img.own ? img.own : { bands: settings.bands, boxes: state.global.boxes, crop: state.global.crop, _global: true };
+
+const randHex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2,'0')).join('').slice(0, n*2);
+const newName = () => `scan-${randHex(3)}.jpg`;
+
+// ---------- geometry (all normalised 0..1) ----------
+function bandRects(b) {
+  const r = [];
+  if (b.top > 0) r.push({x:0, y:0, w:1, h:b.top/100});
+  if (b.bottom > 0) r.push({x:0, y:1-b.bottom/100, w:1, h:b.bottom/100});
+  if (b.left > 0) r.push({x:0, y:0, w:b.left/100, h:1});
+  if (b.right > 0) r.push({x:1-b.right/100, y:0, w:b.right/100, h:1});
+  return r;
+}
+function maskRects(img) {
+  const L = layoutOf(img);
+  return [...bandRects(L.bands), ...L.boxes, ...img.dets.filter(d => d.on)];
+}
+const inRect = (px, py, r) => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+function isCovered(img, r, rects) {
+  // sample a grid inside the detected text; every sample must be under black or outside the crop
+  const L = layoutOf(img), c = L.crop;
+  const ix = r.w * 0.08, iy = r.h * 0.12;
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) {
+    const px = r.x + ix + (r.w - 2*ix) * i/4, py = r.y + iy + (r.h - 2*iy) * j/3;
+    if (c && !inRect(px, py, c)) continue;
+    if (!rects.some(m => inRect(px, py, m))) return false;
+  }
+  return true;
+}
+function assess(img) {
+  const L = layoutOf(img);
+  const fixed = [...bandRects(L.bands), ...L.boxes];
+  const all = maskRects(img);
+  let outside = 0, uncovered = 0;
+  for (const d of img.dets) {
+    if (!isCovered(img, d.raw, fixed)) outside++;
+    if (!isCovered(img, d.raw, all)) uncovered++;
+  }
+  return {outside, uncovered};
+}
+
+// ---------- decoding ----------
+async function decodeFile(file) {
+  const head = new Uint8Array(await file.slice(0, 132).arrayBuffer());
+  const isDicm = head.length >= 132 && String.fromCharCode(...head.slice(128, 132)) === 'DICM';
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const isHeic = /heic|heif/.test(file.type) || ext === 'heic' || ext === 'heif' || isHeicMagic(head);
+  if (isDicm || ext === 'dcm' || ext === 'dicom' || file.type === 'application/dicom') {
+    return decodeDicom(new Uint8Array(await file.arrayBuffer()), isDicm);
+  }
+  if (isHeic) {
+    try { return {canvas: bitmapToCanvas(await createImageBitmap(file, {imageOrientation:'from-image'})), kind:'HEIC'}; }
+    catch { /* browser can't decode natively: use heic2any */ }
+    await loadScript('vendor/heic2any.min.js');
+    let out = await window.heic2any({blob: file, toType: 'image/png'});
+    if (Array.isArray(out)) out = out[0];
+    return {canvas: bitmapToCanvas(await createImageBitmap(out)), kind:'HEIC'};
+  }
+  try {
+    return {canvas: bitmapToCanvas(await createImageBitmap(file, {imageOrientation:'from-image'})), kind: (file.type.split('/')[1]||ext||'image').toUpperCase()};
+  } catch (e) {
+    throw new Error("This file isn't an image this browser can open. Use JPG, PNG, WebP, HEIC or DICOM.");
+  }
+}
+function isHeicMagic(h) {
+  if (h.length < 12) return false;
+  const box = String.fromCharCode(...h.slice(4, 8)), brand = String.fromCharCode(...h.slice(8, 12));
+  return box === 'ftyp' && /heic|heix|hevc|heim|heis|mif1|msf1/.test(brand);
+}
+function bitmapToCanvas(bm) {
+  const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height;
+  c.getContext('2d').drawImage(bm, 0, 0); bm.close && bm.close(); return c;
+}
+const scriptCache = {};
+function loadScript(src) {
+  return scriptCache[src] ||= new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s);
+  });
+}
+
+const TS_NAMES = {
+  '1.2.840.10008.1.2':'Implicit VR Little Endian','1.2.840.10008.1.2.1':'Explicit VR Little Endian','1.2.840.10008.1.2.2':'Explicit VR Big Endian',
+  '1.2.840.10008.1.2.1.99':'Deflated','1.2.840.10008.1.2.4.50':'JPEG Baseline','1.2.840.10008.1.2.4.51':'JPEG Extended (12-bit)',
+  '1.2.840.10008.1.2.4.57':'JPEG Lossless','1.2.840.10008.1.2.4.70':'JPEG Lossless SV1','1.2.840.10008.1.2.4.80':'JPEG-LS Lossless',
+  '1.2.840.10008.1.2.4.81':'JPEG-LS Near-lossless','1.2.840.10008.1.2.4.90':'JPEG 2000 Lossless','1.2.840.10008.1.2.4.91':'JPEG 2000',
+  '1.2.840.10008.1.2.5':'RLE Lossless','1.2.840.10008.1.2.4.100':'MPEG2','1.2.840.10008.1.2.4.102':'MPEG-4','1.2.840.10008.1.2.4.201':'HTJ2K'
+};
+const UNCOMPRESSED = ['1.2.840.10008.1.2','1.2.840.10008.1.2.1','1.2.840.10008.1.2.2'];
+
+async function decodeDicom(bytes, hasPreamble) {
+  let ds;
+  try { ds = hasPreamble ? dicomParser.parseDicom(bytes) : dicomParser.parseDicom(bytes, {TransferSyntaxUID: '1.2.840.10008.1.2'}); }
+  catch (e) { throw new Error('This DICOM file could not be read (' + (e.exception || e.message || e) + ').'); }
+  const ts = (ds.string('x00020010') || '1.2.840.10008.1.2').replace(/\0/g,'').trim();
+  const rows = ds.uint16('x00280010'), cols = ds.uint16('x00280011');
+  const spp = ds.uint16('x00280002') || 1, bits = ds.uint16('x00280100') || 8;
+  const signed = (ds.uint16('x00280103') || 0) === 1, planar = ds.uint16('x00280006') || 0;
+  const pi = (ds.string('x00280004') || 'MONOCHROME2').trim().toUpperCase();
+  const nFrames = parseInt(ds.string('x00280008') || '1', 10) || 1;
+  const burned = (ds.string('x00280301') || '').trim().toUpperCase();
+  const pel = ds.elements.x7fe00010;
+  if (!pel || !rows || !cols) throw new Error('This DICOM file has no image in it (it may be a report or structured data).');
+  const info = {kind: 'DICOM', note: `DICOM ${cols}×${rows}${nFrames > 1 ? `, ${nFrames} frames (first frame used)` : ''}, ${TS_NAMES[ts] || ts}. No DICOM tags are carried into the output.`, burned: burned === 'YES'};
+
+  if (ts === '1.2.840.10008.1.2.4.50') {
+    const frame = encFrame(ds, pel, nFrames);
+    const bm = await createImageBitmap(new Blob([frame], {type:'image/jpeg'}));
+    return {...info, canvas: bitmapToCanvas(bm)};
+  }
+  let samples, bps = bits / 8;
+  if (bits !== 8 && bits !== 16) throw new Error(`This DICOM uses ${bits}-bit pixels, which this tool can't decode yet. Export as JPEG from the machine instead.`);
+  if (UNCOMPRESSED.includes(ts)) {
+    const fs = rows * cols * spp * bps;
+    if (pel.dataOffset + fs > bytes.length) throw new Error('The DICOM pixel data is shorter than expected (file may be truncated).');
+    const raw = bytes.subarray(pel.dataOffset, pel.dataOffset + fs);
+    samples = toSamples(raw, bps, signed, ts !== '1.2.840.10008.1.2.2');
+  } else if (ts === '1.2.840.10008.1.2.5') {
+    samples = rleDecode(encFrame(ds, pel, nFrames), rows*cols, spp, bps, signed);
+    if (spp === 3) { /* RLE stores colour planes separately */ samples = planarToInterleaved(samples, rows*cols); }
+  } else {
+    throw new Error(`This DICOM is compressed as "${TS_NAMES[ts] || ts}", which a browser can't decode. On the machine or PACS, export it as JPEG (or as uncompressed DICOM) and load that instead.`);
+  }
+  const c = document.createElement('canvas'); c.width = cols; c.height = rows;
+  const ctx = c.getContext('2d'), id = ctx.createImageData(cols, rows), out = id.data, n = rows * cols;
+  if (spp === 1) {
+    if (!pi.startsWith('MONOCHROME')) throw new Error(`DICOM colour type "${pi}" isn't supported yet. Export as JPEG instead.`);
+    const slope = parseFloat(ds.string('x00281053') || '1') || 1, inter = parseFloat(ds.string('x00281052') || '0') || 0;
+    let wc = parseFloat((ds.string('x00281050') || '').split('\\')[0]), ww = parseFloat((ds.string('x00281051') || '').split('\\')[0]);
+    const vals = new Float32Array(n);
+    for (let i = 0; i < n; i++) vals[i] = samples[i] * slope + inter;
+    if (!(ww > 0) || isNaN(wc)) { // no window in file: use 0.5–99.5 percentile
+      const s = Float32Array.from(vals.filter((_, i) => i % 7 === 0)).sort();
+      const lo = s[Math.floor(s.length*0.005)], hi = s[Math.floor(s.length*0.995)];
+      wc = (lo + hi) / 2; ww = Math.max(1, hi - lo);
+    }
+    const lo = wc - 0.5 - (ww - 1) / 2, rng = Math.max(1, ww - 1), inv = pi === 'MONOCHROME1';
+    for (let i = 0; i < n; i++) {
+      let v = (vals[i] - lo) / rng * 255; v = v < 0 ? 0 : v > 255 ? 255 : v; if (inv) v = 255 - v;
+      out[i*4] = out[i*4+1] = out[i*4+2] = v; out[i*4+3] = 255;
+    }
+  } else if (spp === 3) {
+    if (bps !== 1) throw new Error('16-bit colour DICOM is not supported yet. Export as JPEG instead.');
+    if (!/^(RGB|YBR_FULL)$/.test(pi)) throw new Error(`DICOM colour type "${pi}" isn't supported yet. Export as JPEG instead.`);
+    const s = planar === 1 && ts !== '1.2.840.10008.1.2.5' ? planarToInterleaved(samples, n) : samples;
+    for (let i = 0; i < n; i++) {
+      let r = s[i*3], g = s[i*3+1], b = s[i*3+2];
+      if (pi === 'YBR_FULL') { const y = r, cb = g - 128, cr = b - 128; r = y + 1.402*cr; g = y - 0.344136*cb - 0.714136*cr; b = y + 1.772*cb; }
+      out[i*4] = r; out[i*4+1] = g; out[i*4+2] = b; out[i*4+3] = 255;
+    }
+  } else throw new Error(`DICOM with ${spp} samples per pixel isn't supported.`);
+  ctx.putImageData(id, 0, 0);
+  return {...info, canvas: c};
+}
+function encFrame(ds, pel, nFrames) {
+  if (!pel.encapsulatedPixelData) throw new Error('DICOM pixel data is not encapsulated as expected.');
+  if (pel.basicOffsetTable && pel.basicOffsetTable.length) return dicomParser.readEncapsulatedImageFrame(ds, pel, 0);
+  if (nFrames === 1) return dicomParser.readEncapsulatedPixelDataFromFragments(ds, pel, 0, pel.fragments.length);
+  const table = dicomParser.createJPEGBasicOffsetTable(ds, pel);
+  return dicomParser.readEncapsulatedImageFrame(ds, pel, 0, table);
+}
+function toSamples(raw, bps, signed, little) {
+  if (bps === 1) return raw;
+  const n = raw.length >> 1, dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const a = signed ? new Int16Array(n) : new Uint16Array(n);
+  for (let i = 0; i < n; i++) a[i] = signed ? dv.getInt16(i*2, little) : dv.getUint16(i*2, little);
+  return a;
+}
+function planarToInterleaved(s, n) {
+  const o = new s.constructor(n*3);
+  for (let i = 0; i < n; i++) { o[i*3] = s[i]; o[i*3+1] = s[n+i]; o[i*3+2] = s[2*n+i]; }
+  return o;
+}
+function rleDecode(frame, n, spp, bps, signed) {
+  const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+  const nseg = dv.getUint32(0, true);
+  if (nseg !== spp * bps) throw new Error('RLE DICOM segment layout not recognised.');
+  const planes = [];
+  for (let s = 0; s < nseg; s++) {
+    const start = dv.getUint32(4 + s*4, true), end = s + 1 < nseg ? dv.getUint32(8 + s*4, true) : frame.length;
+    const out = new Uint8Array(n); let i = start, o = 0;
+    while (i < end && o < n) {
+      const h = dv.getInt8(i++);
+      if (h >= 0) { for (let k = 0; k <= h && o < n; k++) out[o++] = frame[i++]; }
+      else if (h > -128) { const v = frame[i++]; for (let k = 0; k < 1 - h && o < n; k++) out[o++] = v; }
+    }
+    planes.push(out);
+  }
+  if (bps === 1) { const o = new Uint8Array(n*spp); for (let s = 0; s < spp; s++) o.set(planes[s], s*n); return o; }
+  const o = signed ? new Int16Array(n*spp) : new Uint16Array(n*spp);
+  for (let s = 0; s < spp; s++) for (let i = 0; i < n; i++) o[s*n+i] = (planes[s*2][i] << 8) | planes[s*2+1][i];
+  return o;
+}
+
+// ---------- adding images ----------
+async function addFiles(files) {
+  const arr = [...files]; if (!arr.length) return;
+  setStatus(`Opening ${arr.length} file${arr.length>1?'s':''}…`);
+  const errs = [];
+  for (const f of arr) {
+    try {
+      const d = await decodeFile(f);
+      const img = {id: ++uid, label: f.name, canvas: d.canvas, w: d.canvas.width, h: d.canvas.height, kind: d.kind, note: d.note || '', burned: !!d.burned,
+        own: null, dets: [], ocr: 'idle', ocrMsg: '', reviewed: false, outName: newName()};
+      state.images.push(img);
+      if (state.sel < 0) state.sel = state.images.length - 1;
+    } catch (e) { errs.push(`${f.name}: ${e.message || e}`); }
+  }
+  setStatus(errs.map(e => `<div class="alert b load">${esc(e)}</div>`).join(''));
+  renderThumbs(); refreshAll();
+  if (settings.ocr.auto) queueOcr(state.images.filter(i => i.ocr === 'idle'));
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- text finding: OCR ----------
+let workerP = null;
+function getWorker() {
+  return workerP ||= (async () => {
+    const w = await Tesseract.createWorker('eng', 1, {
+      workerPath: BASE + 'worker.min.js', corePath: BASE + 'tesseract-core', langPath: BASE + 'lang', gzip: true,
+      logger: m => { if (m.status === 'recognizing text') setProg(m.progress); }
+    });
+    await w.setParameters({ tessedit_pageseg_mode: '11', user_defined_dpi: '300' });
+    return w;
+  })().catch(e => { workerP = null; throw e; });
+}
+const ocrQueue = []; let ocrBusy = false;
+function queueOcr(imgs) {
+  for (const i of imgs) if (!ocrQueue.includes(i)) { i.ocr = 'queued'; ocrQueue.push(i); }
+  renderThumbs(); pumpOcr();
+}
+async function pumpOcr() {
+  if (ocrBusy) return; ocrBusy = true;
+  while (ocrQueue.length) {
+    const img = ocrQueue.shift();
+    if (!state.images.includes(img)) continue;
+    img.ocr = 'running'; renderThumbs(); refreshAll();
+    try { await findText(img); img.ocr = 'done'; }
+    catch (e) { console.error(e); img.ocr = 'failed'; img.ocrMsg = String(e && e.message || e); }
+    setProg(0); renderThumbs(); refreshAll();
+  }
+  ocrBusy = false;
+}
+const PASSES = {
+  // bright overlay text (white/yellow/green on black): threshold the brightest channel, invert to black-on-white
+  bright: (v, T) => v >= T ? 0 : 255,
+  // plain inverted greyscale: catches grey or anti-aliased text that thresholding drops
+  grey: v => 255 - v,
+};
+function prepCanvas(img, mode, T) {
+  const maxSide = Math.max(img.w, img.h);
+  const scale = Math.min(3, Math.max(1, 2600 / maxSide));
+  const W = Math.round(img.w * scale), H = Math.round(img.h * scale);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', {willReadFrequently: true});
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+  x.drawImage(img.canvas, 0, 0, W, H);
+  const id = x.getImageData(0, 0, W, H), d = id.data;
+  // detect dark-on-light images (photos of paper, light UI): then don't invert
+  let sum = 0; for (let i = 0; i < d.length; i += 64) sum += Math.max(d[i], d[i+1], d[i+2]);
+  const light = sum / (d.length / 64) > 140;
+  for (let i = 0; i < d.length; i += 4) {
+    let v = Math.max(d[i], d[i+1], d[i+2]);
+    if (light) v = 255 - Math.min(d[i], d[i+1], d[i+2]);
+    const o = PASSES[mode](v, T); d[i] = d[i+1] = d[i+2] = o;
+  }
+  x.putImageData(id, 0, 0);
+  return {c, scale};
+}
+async function findText(img) {
+  const sens = settings.ocr.sens, minConf = sens === 'high' ? 20 : 40;
+  let found = [];
+  let ocrError = null;
+  try {
+    if (window.__forceOcrFail) throw new Error('OCR disabled for testing');
+    const w = await getWorker();
+    const passes = settings.ocr.thorough ? [['bright', 150], ['grey']] : [['bright', 150]];
+    if (sens === 'high') passes.push(['bright', 110]);
+    for (const [mode, T] of passes) {
+      const {c, scale} = prepCanvas(img, mode, T);
+      const {data} = await w.recognize(c);
+      for (const wd of data.words || []) {
+        const t = (wd.text || '').trim(), alnum = (t.match(/[A-Za-z0-9]/g) || []).length;
+        if (!alnum) continue;
+        if (wd.confidence < minConf) continue;
+        if (alnum === 1 && wd.confidence < 75) continue;
+        const b = wd.bbox, bw = (b.x1 - b.x0) / scale, bh = (b.y1 - b.y0) / scale;
+        if (bh > img.h * 0.2 || bw > img.w * 0.9 || bh < 3) continue;
+        // inside the scan itself, speckle makes fake "words": only keep confident reads there
+        if (inCone(img, {x: b.x0/scale, y: b.y0/scale, w: bw, h: bh}) && (sens === 'high' ? (wd.confidence < 30 || alnum < 3) && wd.confidence < 65 : wd.confidence < 80 || alnum < 2)) continue;
+        found.push({x: b.x0/scale, y: b.y0/scale, w: bw, h: bh, text: t, conf: Math.round(wd.confidence), src: 'ocr'});
+      }
+    }
+  } catch (e) { ocrError = e; }
+  let heur = [];
+  if (settings.ocr.heur || ocrError) heur = heuristicText(img);
+  // merge: heuristic boxes that overlap OCR words are dropped (OCR is more precise)
+  found = mergeBoxes(found);
+  heur = heur.filter(h => !found.some(f => overlap(pad(f, img), h) > 0.2 * h.w * h.h));
+  const dets = [...found, ...heur].map(r => {
+    const p = pad(r, img);
+    return {id: ++uid, src: r.src, text: r.text, conf: r.conf, on: true,
+      raw: {x: r.x/img.w, y: r.y/img.h, w: r.w/img.w, h: r.h/img.h},
+      x: p.x/img.w, y: p.y/img.h, w: p.w/img.w, h: p.h/img.h};
+  });
+  img.dets = dets;
+  if (ocrError) { img.ocrMsg = 'Text reader could not start (' + (ocrError.message || ocrError) + '). Used the simpler bright-mark detector instead.'; }
+}
+function pad(r, img) {
+  const p = Math.max(4, r.h * 0.35, Math.min(img.w, img.h) * 0.004);
+  const x = Math.max(0, r.x - p), y = Math.max(0, r.y - p);
+  return {x, y, w: Math.min(img.w, r.x + r.w + p) - x, h: Math.min(img.h, r.y + r.h + p) - y};
+}
+function overlap(a, b) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+function mergeBoxes(list) {
+  // remove duplicates from multiple passes, and join words on the same line that touch
+  const out = [];
+  for (const r of list.sort((a,b) => b.conf - a.conf)) {
+    const m = out.find(o => {
+      const ov = overlap(o, r); if (ov > 0.4 * Math.min(o.w*o.h, r.w*r.h)) return true;
+      const sameLine = Math.abs((o.y + o.h/2) - (r.y + r.h/2)) < Math.max(o.h, r.h) * 0.5;
+      const gap = Math.max(o.x, r.x) - Math.min(o.x + o.w, r.x + r.w);
+      return sameLine && gap < Math.max(o.h, r.h) * 0.9;
+    });
+    if (m) {
+      const x = Math.min(m.x, r.x), y = Math.min(m.y, r.y);
+      m.w = Math.max(m.x + m.w, r.x + r.w) - x; m.h = Math.max(m.y + m.h, r.y + r.h) - y; m.x = x; m.y = y;
+      if (!m.text.includes(r.text)) m.text = m.x === r.x ? r.text + ' ' + m.text : m.text + ' ' + r.text;
+    } else out.push({...r});
+  }
+  return out.length < list.length ? mergeBoxes(out) : out;
+}
+
+// ---------- text finding: non-OCR fallback ----------
+// Finds the main image region (scan cone / 3D render): convex hull of the big bright blobs.
+function coneOf(img) {
+  if (img._cone) return img._cone;
+  const S = Math.min(1, 720 / Math.max(img.w, img.h));
+  const w = Math.max(1, Math.round(img.w * S)), h = Math.max(1, Math.round(img.h * S));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(img.canvas, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, n = w * h, g = new Uint8Array(n);
+  for (let i = 0; i < n; i++) g[i] = Math.max(d[i*4], d[i*4+1], d[i*4+2]);
+  let mean = 0; for (let i = 0; i < n; i++) mean += g[i]; mean /= n;
+  const mask = new Uint8Array(n);
+  if (mean <= 120) {
+    const r = Math.max(4, Math.round(Math.max(w, h) / 70));
+    const blur = boxBlur(g, w, h, r);
+    const content = new Uint8Array(n); for (let i = 0; i < n; i++) content[i] = blur[i] > 28 ? 1 : 0;
+    const comps = components(content, w, h);
+    const maxA = Math.max(0, ...comps.map(cc => cc.area));
+    // big, thick blobs only (text lines blur into thin blobs and are left out)
+    const big = comps.filter(cc => cc.area > n * 0.02 && (cc.area === maxA || (cc.area >= maxA * 0.05 && (cc.x1 - cc.x0) > w * 0.1 && (cc.y1 - cc.y0) > h * 0.15)));
+    const pts = [];
+    for (const cc of big) {
+      const mn = new Map(), mx = new Map();
+      for (const p of cc.pix) { const yy = (p / w) | 0, xx = p % w; if (!mn.has(yy) || xx < mn.get(yy)) mn.set(yy, xx); if (!mx.has(yy) || xx > mx.get(yy)) mx.set(yy, xx); }
+      for (const [yy, xx] of mn) pts.push([xx, yy]); for (const [yy, xx] of mx) pts.push([xx, yy]);
+    }
+    let hull = convexHull(pts);
+    if (hull.length >= 3) {
+      // grow the hull a little so the speckled edge of the scan counts as inside
+      const cx = hull.reduce((a, p) => a + p[0], 0) / hull.length, cy = hull.reduce((a, p) => a + p[1], 0) / hull.length, grow = r * 1.5;
+      hull = hull.map(([a, b]) => { const dx = a - cx, dy = b - cy, L = Math.hypot(dx, dy) || 1; return [a + dx / L * grow, b + dy / L * grow]; });
+      x.clearRect(0, 0, w, h); x.fillStyle = '#fff'; x.beginPath(); hull.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); x.fill();
+      const hd = x.getImageData(0, 0, w, h).data; for (let i = 0; i < n; i++) mask[i] = hd[i*4] > 127 ? 1 : 0;
+    }
+  }
+  return img._cone = {w, h, S, g, mask, mean};
+}
+function convexHull(P) {
+  if (P.length < 3) return P;
+  P = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]);
+  const lo = [], up = [];
+  for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length-2], lo[lo.length-1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; while (up.length >= 2 && cr(up[up.length-2], up[up.length-1], p) <= 0) up.pop(); up.push(p); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+function inCone(img, r) {   // r in source pixels; true if the box centre is inside the scan region
+  const C = coneOf(img), cx = Math.round((r.x + r.w/2) * C.S), cy = Math.round((r.y + r.h/2) * C.S);
+  return !!C.mask[Math.min(C.h-1, Math.max(0, cy)) * C.w + Math.min(C.w-1, Math.max(0, cx))];
+}
+// Non-OCR fallback: small bright, high-contrast marks outside the scan region.
+function heuristicText(img) {
+  const C = coneOf(img), {w, h, S, g, mean} = C, n = w * h, coneMask = C.mask;
+  if (mean > 120) return [];                   // light image (photo/paper): this detector doesn't apply
+  // 2) bright pixels next to dark pixels, outside the scan
+  const bright = new Uint8Array(n);
+  for (let yy = 1; yy < h - 1; yy++) for (let xx = 1; xx < w - 1; xx++) {
+    const i = yy * w + xx; if (coneMask[i] || g[i] < 150) continue;
+    let mn = 255; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) mn = Math.min(mn, g[i + dy*w + dx]);
+    if (g[i] - mn > 70) bright[i] = 1;
+  }
+  // 3) join characters horizontally into words/lines
+  const rx = Math.max(2, Math.round(w / 140)), joined = new Uint8Array(n);
+  for (let yy = 0; yy < h; yy++) { let last = -1e9;
+    for (let xx = 0; xx < w; xx++) if (bright[yy*w+xx]) { if (xx - last <= rx * 2) for (let k = last + 1; k < xx; k++) joined[yy*w+k] = 1; joined[yy*w+xx] = 1; last = xx; } }
+  const out = [];
+  for (const cc of components(joined, w, h)) {
+    const bw = cc.x1 - cc.x0 + 1, bh = cc.y1 - cc.y0 + 1;
+    if (bh < 3 || bw < 4 || bh > h * 0.09 || bw > w * 0.7 || cc.area < 10) continue;
+    let raw = 0; for (const p of cc.pix) raw += bright[p];
+    if (bw * bh > 2000 && raw / (bw * bh) < 0.06) continue;   // outlines of big panels/bars aren't text
+    out.push({x: cc.x0 / S, y: cc.y0 / S, w: bw / S, h: bh / S, text: 'text-like mark', conf: null, src: 'heur'});
+  }
+  return out;
+}
+function boxBlur(g, w, h, r) {
+  const I = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += g[y*w+x]; I[(y+1)*(w+1)+x+1] = I[y*(w+1)+x+1] + s; } }
+  const o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(w, x + r + 1), y1 = Math.min(h, y + r + 1);
+    o[y*w+x] = (I[y1*(w+1)+x1] - I[y0*(w+1)+x1] - I[y1*(w+1)+x0] + I[y0*(w+1)+x0]) / ((x1 - x0) * (y1 - y0));
+  }
+  return o;
+}
+function components(m, w, h) {
+  const lab = new Int32Array(w * h), out = []; let L = 0; const st = [];
+  for (let i = 0; i < w * h; i++) {
+    if (!m[i] || lab[i]) continue;
+    L++; const cc = {area: 0, x0: 1e9, y0: 1e9, x1: -1, y1: -1, pix: []}; st.push(i); lab[i] = L;
+    while (st.length) {
+      const p = st.pop(), px = p % w, py = (p / w) | 0; cc.area++; cc.pix.push(p);
+      if (px < cc.x0) cc.x0 = px; if (px > cc.x1) cc.x1 = px; if (py < cc.y0) cc.y0 = py; if (py > cc.y1) cc.y1 = py;
+      if (px > 0 && m[p-1] && !lab[p-1]) { lab[p-1] = L; st.push(p-1); }
+      if (px < w-1 && m[p+1] && !lab[p+1]) { lab[p+1] = L; st.push(p+1); }
+      if (py > 0 && m[p-w] && !lab[p-w]) { lab[p-w] = L; st.push(p-w); }
+      if (py < h-1 && m[p+w] && !lab[p+w]) { lab[p+w] = L; st.push(p+w); }
+    }
+    out.push(cc);
+  }
+  return out;
+}
+
+// ---------- output rendering (the only thing that is ever saved) ----------
+function renderOutput(img) {
+  const L = layoutOf(img), W = img.w, H = img.h;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'); x.drawImage(img.canvas, 0, 0); x.fillStyle = '#000';
+  for (const r of maskRects(img)) {
+    const x0 = Math.floor(r.x * W), y0 = Math.floor(r.y * H), x1 = Math.ceil((r.x + r.w) * W), y1 = Math.ceil((r.y + r.h) * H);
+    x.fillRect(x0, y0, x1 - x0, y1 - y0);
+  }
+  let out = c;
+  if (L.crop) {
+    const sx = Math.floor(L.crop.x * W), sy = Math.floor(L.crop.y * H);
+    const sw = Math.max(1, Math.ceil((L.crop.x + L.crop.w) * W) - sx), sh = Math.max(1, Math.ceil((L.crop.y + L.crop.h) * H) - sy);
+    out = document.createElement('canvas'); out.width = sw; out.height = sh;
+    out.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh);
+  }
+  drawWatermark(out);
+  return out;
+}
+function drawWatermark(c) {
+  const wm = settings.wm; if (!wm.on || !wm.text.trim()) return;
+  const x = c.getContext('2d'), fs = Math.max(10, Math.round(c.width * wm.size / 100)), m = Math.round(fs * 0.6);
+  x.save(); x.globalAlpha = wm.opacity / 100; x.font = `600 ${fs}px system-ui,-apple-system,Segoe UI,Roboto,sans-serif`;
+  x.textBaseline = 'alphabetic'; const tw = x.measureText(wm.text).width;
+  let px = c.width - tw - m, py = c.height - m;
+  if (wm.corner[1] === 'l') px = m;
+  if (wm.corner[0] === 't') py = m + fs;
+  if (wm.corner === 'c') { px = (c.width - tw) / 2; py = (c.height + fs * 0.7) / 2; }
+  x.shadowColor = 'rgba(0,0,0,.8)'; x.shadowBlur = fs * 0.15; x.lineWidth = Math.max(1, fs * 0.06); x.strokeStyle = 'rgba(0,0,0,.6)';
+  x.strokeText(wm.text, px, py); x.fillStyle = '#fff'; x.fillText(wm.text, px, py); x.restore();
+}
+function toJpeg(canvas) {
+  // Re-encoding from canvas pixels: no EXIF/XMP/ICC/DICOM data survives.
+  return new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('Could not encode JPEG')), 'image/jpeg', 0.92));
+}
+
+// ---------- editor view ----------
+const view = $('view'), vctx = view.getContext('2d');
+let drag = null;
+function fitView() {
+  const img = cur(); if (!img) return;
+  const stage = $('stage'), maxW = stage.clientWidth - 2, maxH = Math.max(260, window.innerHeight * (window.innerWidth < 900 ? 0.6 : 0.72));
+  let sw, sh;
+  if (state.preview) { const L = layoutOf(img); const cw = L.crop ? L.crop.w * img.w : img.w, ch = L.crop ? L.crop.h * img.h : img.h; const s = Math.min(maxW / cw, maxH / ch, 1); sw = cw*s; sh = ch*s; }
+  else { const s = Math.min(maxW / img.w, maxH / img.h, 1); sw = img.w * s; sh = img.h * s; }
+  const dpr = window.devicePixelRatio || 1;
+  view.style.width = Math.round(sw) + 'px'; view.style.height = Math.round(sh) + 'px';
+  view.width = Math.round(sw * dpr); view.height = Math.round(sh * dpr);
+}
+function draw() {
+  const img = cur();
+  view.hidden = !img; $('emptyMsg').hidden = !!img;
+  if (!img) return;
+  fitView();
+  const W = view.width, H = view.height, x = vctx;
+  x.clearRect(0, 0, W, H);
+  if (state.preview) { x.drawImage(renderOutput(img), 0, 0, W, H); return; }
+  x.drawImage(img.canvas, 0, 0, W, H);
+  const L = layoutOf(img), R = r => [r.x * W, r.y * H, r.w * W, r.h * H];
+  x.fillStyle = 'rgba(0,0,0,0.82)';
+  for (const r of bandRects(L.bands)) x.fillRect(...R(r));
+  for (const r of L.boxes) x.fillRect(...R(r));
+  for (const d of img.dets) if (d.on) x.fillRect(...R(d));
+  const lw = Math.max(1.5, W / 600); x.lineWidth = lw;
+  x.setLineDash([lw * 4, lw * 3]);
+  for (const r of bandRects(L.bands)) { x.strokeStyle = 'rgba(76,201,240,.5)'; x.strokeRect(...R(r)); }
+  for (const r of L.boxes) { x.strokeStyle = '#4cc9f0'; x.strokeRect(...R(r)); }
+  for (const d of img.dets) {
+    x.strokeStyle = d.on ? (d.src === 'ocr' ? '#ffd166' : '#f4a261') : '#ff6b6b';
+    x.setLineDash(d.on ? [] : [lw * 3, lw * 2]); x.strokeRect(...R(d));
+  }
+  x.setLineDash([]);
+  if (L.crop) {
+    const [cx, cy, cw, ch] = R(L.crop); x.fillStyle = 'rgba(0,0,0,0.62)';
+    x.fillRect(0, 0, W, cy); x.fillRect(0, cy + ch, W, H - cy - ch); x.fillRect(0, cy, cx, ch); x.fillRect(cx + cw, cy, W - cx - cw, ch);
+    x.strokeStyle = '#fff'; x.lineWidth = lw * 1.5; x.strokeRect(cx, cy, cw, ch);
+  }
+  if (drag && drag.moved) {
+    const r = normRect(drag.a, drag.b);
+    x.strokeStyle = state.mode === 'crop' ? '#fff' : '#4cc9f0'; x.lineWidth = lw * 1.5; x.setLineDash([lw*4, lw*3]);
+    if (state.mode === 'box') { x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(...R(r)); }
+    x.strokeRect(...R(r)); x.setLineDash([]);
+  }
+}
+const normRect = (a, b) => ({x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y)});
+function ptr(e) { const r = view.getBoundingClientRect(); return {x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)), sx: e.clientX, sy: e.clientY}; }
+view.addEventListener('pointerdown', e => { if (state.preview || !cur()) return; view.setPointerCapture(e.pointerId); const p = ptr(e); drag = {a: p, b: p, moved: false}; });
+view.addEventListener('pointermove', e => { if (!drag) return; drag.b = ptr(e); if (Math.hypot(drag.b.sx - drag.a.sx, drag.b.sy - drag.a.sy) > 6) drag.moved = true; draw(); });
+view.addEventListener('pointerup', e => {
+  if (!drag) return; const d = drag; drag = null; const img = cur(), L = layoutOf(img);
+  if (!d.moved) {   // tap: toggle a suggestion under the finger
+    const hit = img.dets.slice().reverse().find(t => inRect(d.a.x, d.a.y, t));
+    if (hit) { hit.on = !hit.on; img.reviewed = false; refreshAll(); }
+    else draw();
+    return;
+  }
+  const r = normRect(d.a, d.b);
+  if (r.w < 0.003 || r.h < 0.003) { draw(); return; }
+  if (state.mode === 'crop') L.crop = r; else L.boxes.push(r);
+  if (L._global) { state.global.crop = L.crop; state.images.forEach(i => i.reviewed = false); } else img.reviewed = false;
+  refreshAll();
+});
+view.addEventListener('pointercancel', () => { drag = null; draw(); });
+
+// ---------- UI wiring ----------
+function setStatus(html) { $('status').innerHTML = html; }
+function setProg(p) { $('ocrProg').style.width = Math.round(p * 100) + '%'; }
+function setMode(m) { state.mode = m; $('mBox').classList.toggle('on', m === 'box'); $('mCrop').classList.toggle('on', m === 'crop'); }
+function badgeFor(img) {
+  if (img.ocr === 'running') return ['run', '⟳ scanning'];
+  if (img.ocr === 'queued') return ['run', '… queued'];
+  if (img.ocr === 'failed') return ['b', '! text scan failed'];
+  if (img.ocr !== 'done') return ['w', 'not scanned'];
+  const a = assess(img);
+  if (a.uncovered) return ['b', `⛔ ${a.uncovered} visible`];
+  if (a.outside) return ['w', `⚠ ${a.outside} found`];
+  return ['ok', '✓'];
+}
+function renderThumbs() {
+  const t = $('thumbs'); t.innerHTML = '';
+  state.images.forEach((img, i) => {
+    const el = document.createElement('div'); el.className = 'thumb' + (i === state.sel ? ' sel' : ''); el.title = img.label;
+    const c = document.createElement('canvas'); const s = Math.min(92 / img.w, 72 / img.h) * 2; c.width = Math.max(1, img.w * s); c.height = Math.max(1, img.h * s);
+    c.getContext('2d').drawImage(img.canvas, 0, 0, c.width, c.height); el.appendChild(c);
+    const [cls, txt] = badgeFor(img); const b = document.createElement('span'); b.className = 'badge ' + cls; b.textContent = txt; el.appendChild(b);
+    if (img.reviewed) { const r = document.createElement('span'); r.className = 'badge2'; r.textContent = 'reviewed'; el.appendChild(r); }
+    el.onclick = () => { state.sel = i; state.preview = false; $('bPreview').classList.remove('on'); renderThumbs(); refreshAll(); };
+    t.appendChild(el);
+  });
+  $('drop').classList.toggle('compact', state.images.length > 0);
+  $('btnSaveAll').disabled = !state.images.length;
+}
+function refreshAll() {
+  const img = cur();
+  $('bReview').disabled = $('bRemove').disabled = !img;
+  const L = img ? layoutOf(img) : {bands: settings.bands};
+  $('ownLayout').checked = !!(img && img.own); $('ownLayout').disabled = !img;
+  $('layoutHint').textContent = img && img.own ? 'These bands, boxes and crop apply to this image only.' : 'Bands, boxes and crop apply to every image (unless an image has its own).';
+  for (const k of ['top','bottom','left','right']) { const id = 'b' + k[0].toUpperCase() + k.slice(1); $(id).value = L.bands[k]; $('v' + id.slice(1)).textContent = L.bands[k] + '%'; }
+  // suggestions list
+  const s = $('sugs'); s.innerHTML = '';
+  if (img) for (const d of img.dets) {
+    const row = document.createElement('label'); row.className = 'sug';
+    row.innerHTML = `<input type="checkbox" ${d.on ? 'checked' : ''}><span class="dot" style="background:${d.src === 'ocr' ? 'var(--ocr)' : 'var(--heur)'}"></span><span class="t">${esc(d.text)}</span><span class="hint">${d.conf != null ? d.conf + '%' : ''}</span>`;
+    row.querySelector('input').onchange = ev => { d.on = ev.target.checked; img.reviewed = false; refreshAll(); };
+    s.appendChild(row);
+  }
+  // status for current image
+  if (img) {
+    const parts = [];
+    if (img.note) parts.push(`<div class="alert i">${esc(img.note)}</div>`);
+    if (img.burned) parts.push(`<div class="alert w">This DICOM says it has patient details burned into the pixels. Check the image carefully.</div>`);
+    if (img.ocr === 'running' || img.ocr === 'queued') parts.push(`<div class="alert i">Scanning for text… you can keep editing.</div>`);
+    if (img.ocrMsg) parts.push(`<div class="alert ${img.ocr === 'failed' ? 'b' : 'w'}">${esc(img.ocrMsg)}</div>`);
+    if (img.ocr === 'done') {
+      const a = assess(img), nOcr = img.dets.filter(d => d.src === 'ocr').length, nH = img.dets.length - nOcr;
+      if (a.uncovered) parts.push(`<div class="alert b">⛔ ${a.uncovered} text area${a.uncovered>1?'s':''} found by the text finder ${a.uncovered>1?'are':'is'} still visible. Tick ${a.uncovered>1?'them':'it'} again or cover with a box, unless you're sure it's safe.</div>`);
+      else if (a.outside) parts.push(`<div class="alert w">⚠ Text found outside the bands (${a.outside} area${a.outside>1?'s':''}). Black boxes were added automatically. Check they cover everything.</div>`);
+      else parts.push(`<div class="alert i">Text finder: ${nOcr} text area${nOcr===1?'':'s'}${nH ? ` + ${nH} text-like mark${nH===1?'':'s'}` : ''}, all covered. Still check by eye.</div>`);
+    }
+    setStatusKeepErrors(parts.join(''));
+  }
+  renderThumbBadgesOnly();
+  draw();
+}
+let lastErr = '';
+function setStatusKeepErrors(html) { const errs = [...$('status').querySelectorAll('.alert.b.load')].map(e => e.outerHTML).join(''); $('status').innerHTML = errs + html; }
+function renderThumbBadgesOnly() {
+  [...$('thumbs').children].forEach((el, i) => { const img = state.images[i]; if (!img) return; const [cls, txt] = badgeFor(img); const b = el.querySelector('.badge'); b.className = 'badge ' + cls; b.textContent = txt;
+    let r = el.querySelector('.badge2'); if (img.reviewed && !r) { r = document.createElement('span'); r.className = 'badge2'; r.textContent = 'reviewed'; el.appendChild(r); } if (!img.reviewed && r) r.remove(); });
+}
+
+// bands
+for (const k of ['top','bottom','left','right']) {
+  const id = 'b' + k[0].toUpperCase() + k.slice(1);
+  $(id).addEventListener('input', e => {
+    const img = cur(), L = img ? layoutOf(img) : {bands: settings.bands};
+    L.bands[k] = parseFloat(e.target.value);
+    if (!img || !img.own) { saveSettings(); state.images.forEach(i => { if (!i.own) i.reviewed = false; }); } else img.reviewed = false;
+    refreshAll();
+  });
+}
+$('bResetBands').onclick = () => { const img = cur(), L = img ? layoutOf(img) : {bands: settings.bands}; Object.assign(L.bands, DEFAULT_BANDS); if (!img || !img.own) saveSettings(); refreshAll(); };
+$('ownLayout').onchange = e => {
+  const img = cur(); if (!img) return;
+  img.own = e.target.checked ? {bands: {...settings.bands}, boxes: state.global.boxes.map(b => ({...b})), crop: state.global.crop ? {...state.global.crop} : null} : null;
+  img.reviewed = false; refreshAll();
+};
+$('mBox').onclick = () => setMode('box');
+$('mCrop').onclick = () => setMode('crop');
+$('bUndo').onclick = () => { const img = cur(); if (!img) return; layoutOf(img).boxes.pop(); refreshAll(); };
+$('bClearBoxes').onclick = () => { const img = cur(); if (!img) return; layoutOf(img).boxes.length = 0; refreshAll(); };
+$('bClearCrop').onclick = () => { const img = cur(); if (!img) return; const L = layoutOf(img); L.crop = null; if (L._global) state.global.crop = null; refreshAll(); };
+$('bPreview').onclick = () => { state.preview = !state.preview; $('bPreview').classList.toggle('on', state.preview); draw(); };
+$('bSugOn').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => d.on = true); refreshAll(); } };
+$('bSugOff').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => d.on = false); refreshAll(); } };
+$('bOcr').onclick = () => { const img = cur(); if (img) queueOcr([img]); };
+$('bOcrAll').onclick = () => queueOcr(state.images.slice());
+$('bRemove').onclick = () => { if (state.sel < 0) return; state.images.splice(state.sel, 1); state.sel = Math.min(state.sel, state.images.length - 1); renderThumbs(); refreshAll(); if (!state.images.length) setStatus(''); };
+// OCR settings
+const bindCheck = (id, obj, key) => { $(id).checked = !!obj[key]; $(id).onchange = e => { obj[key] = e.target.checked; saveSettings(); }; };
+bindCheck('ocrAuto', settings.ocr, 'auto'); bindCheck('ocrThorough', settings.ocr, 'thorough'); bindCheck('heurOn', settings.ocr, 'heur');
+$('ocrSens').value = settings.ocr.sens; $('ocrSens').onchange = e => { settings.ocr.sens = e.target.value; saveSettings(); };
+// watermark
+const wmChanged = () => { saveSettings(); state.images.forEach(i => i.reviewed = false); renderThumbBadgesOnly(); if (state.preview) draw(); };
+$('wmOn').checked = settings.wm.on; $('wmOn').onchange = e => { settings.wm.on = e.target.checked; wmChanged(); };
+$('wmText').value = settings.wm.text; $('wmText').oninput = e => { settings.wm.text = e.target.value; if (e.target.value) { settings.wm.on = true; $('wmOn').checked = true; } wmChanged(); };
+$('wmCorner').value = settings.wm.corner; $('wmCorner').onchange = e => { settings.wm.corner = e.target.value; wmChanged(); };
+$('wmSize').value = settings.wm.size; $('vWmSize').textContent = settings.wm.size + '%';
+$('wmSize').oninput = e => { settings.wm.size = parseFloat(e.target.value); $('vWmSize').textContent = settings.wm.size + '%'; wmChanged(); };
+$('wmOpacity').value = settings.wm.opacity; $('vWmOp').textContent = settings.wm.opacity + '%';
+$('wmOpacity').oninput = e => { settings.wm.opacity = parseFloat(e.target.value); $('vWmOp').textContent = settings.wm.opacity + '%'; wmChanged(); };
+
+// drop zone
+const drop = $('drop'), fileIn = $('file');
+drop.onclick = () => fileIn.click();
+drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } };
+fileIn.onchange = () => { addFiles(fileIn.files); fileIn.value = ''; };
+['dragenter','dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); drop.classList.add('drag'); }));
+['dragleave','drop'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); if (t === 'drop' || e.target === drop) drop.classList.remove('drag'); }));
+document.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+document.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) addFiles(f); });
+window.addEventListener('resize', () => draw());
+
+// ---------- review & save ----------
+let rv = null;
+function warningsHtml(img) {
+  const out = [];
+  if (img.ocr !== 'done') out.push(`<div class="alert w">This image hasn't been scanned for text${img.ocr === 'running' || img.ocr === 'queued' ? ' yet (still scanning)' : ''}. Check it extra carefully.</div>`);
+  else { const a = assess(img); if (a.uncovered) out.push(`<div class="alert b">⛔ ${a.uncovered} text area${a.uncovered>1?'s':''} found by the text finder ${a.uncovered>1?'are':'is'} not covered.</div>`);
+    else if (a.outside) out.push(`<div class="alert w">⚠ Text was found outside the bands and covered with boxes. Make sure nothing is left.</div>`); }
+  if (img.burned) out.push(`<div class="alert w">The DICOM file says patient details are burned into the image.</div>`);
+  return out.join('');
+}
+async function openReview() {
+  const img = cur(); if (!img) return;
+  if (rv) URL.revokeObjectURL(rv.url);
+  const blob = await toJpeg(renderOutput(img));
+  const file = new File([blob], img.outName, {type: 'image/jpeg', lastModified: 0});
+  rv = {img, blob, file, url: URL.createObjectURL(blob)};
+  $('rvAlerts').innerHTML = warningsHtml(img);
+  $('rvImg').src = rv.url;
+  const L = layoutOf(img);
+  $('rvInfo').textContent = `${img.outName} · ${L.crop ? Math.round(L.crop.w*img.w) + '×' + Math.round(L.crop.h*img.h) : img.w + '×' + img.h} · ${(blob.size/1024).toFixed(0)} KB · fresh JPEG, no metadata`;
+  $('rvChecked').checked = img.reviewed;
+  const canShare = !!(navigator.canShare && navigator.canShare({files: [file]}));
+  $('rvShare').hidden = !canShare;
+  updateRvButtons();
+  $('review').classList.add('open');
+}
+function updateRvButtons() {
+  const ok = $('rvChecked').checked;
+  $('rvShare').disabled = !ok;
+  const a = $('rvDl');
+  if (ok && rv) { a.href = rv.url; a.download = rv.img.outName; a.removeAttribute('aria-disabled'); a.style.opacity = 1; }
+  else { a.removeAttribute('href'); a.removeAttribute('download'); a.setAttribute('aria-disabled', 'true'); a.style.opacity = .45; }
+}
+$('rvChecked').onchange = () => { if (rv) { rv.img.reviewed = $('rvChecked').checked; renderThumbBadgesOnly(); } updateRvButtons(); };
+$('rvShare').onclick = async () => { if (!rv) return; try { await navigator.share({files: [rv.file], title: 'Scan'}); } catch (e) { if (e.name !== 'AbortError') alert('Sharing failed here. Use Download, or long-press the image.'); } };
+$('rvClose').onclick = () => $('review').classList.remove('open');
+$('bReview').onclick = openReview;
+
+let sa = null;
+$('btnSaveAll').onclick = async () => {
+  if (!state.images.length) return;
+  if (sa) sa.urls.forEach(u => URL.revokeObjectURL(u));
+  $('saveall').classList.add('open'); $('saZip').setAttribute('aria-disabled','true'); $('saZip').removeAttribute('href'); $('saShare').disabled = true; $('saList').innerHTML = '';
+  const notRev = state.images.filter(i => !i.reviewed).length, warn = state.images.filter(i => i.ocr !== 'done' || assess(i).uncovered).length;
+  $('saAlerts').innerHTML = (notRev ? `<div class="alert w">${notRev} image${notRev>1?'s have':' has'} not been reviewed yet. Use "Review & save" on each one, or check them carefully after saving.</div>` : '') +
+    (warn ? `<div class="alert b">${warn} image${warn>1?'s have':' has'} text that isn't covered, or wasn't scanned.</div>` : '');
+  sa = {files: [], urls: []};
+  const zip = new JSZip(), fixed = new Date(2000, 0, 1);
+  for (let i = 0; i < state.images.length; i++) {
+    const img = state.images[i]; const blob = await toJpeg(renderOutput(img));
+    zip.file(img.outName, blob, {date: fixed});
+    sa.files.push(new File([blob], img.outName, {type: 'image/jpeg', lastModified: 0}));
+    const u = URL.createObjectURL(blob); sa.urls.push(u);
+    const a = document.createElement('a'); a.href = u; a.download = img.outName; a.textContent = `⬇ ${img.outName}`; $('saList').appendChild(a);
+    $('saProg').style.width = ((i + 1) / (state.images.length + 1) * 100) + '%';
+  }
+  const zb = await zip.generateAsync({type: 'blob', compression: 'STORE'});
+  const zu = URL.createObjectURL(zb); sa.urls.push(zu);
+  const z = $('saZip'); z.href = zu; z.download = `scans-${randHex(3)}.zip`; z.removeAttribute('aria-disabled');
+  $('saProg').style.width = '100%';
+  $('saInfo').textContent = `${sa.files.length} JPEG${sa.files.length>1?'s':''} ready, ${(zb.size/1024).toFixed(0)} KB zip. Fresh JPEGs, no metadata, random names.`;
+  const canShare = !!(navigator.canShare && navigator.canShare({files: sa.files}));
+  $('saShare').hidden = !canShare; $('saShare').disabled = !canShare;
+};
+$('saShare').onclick = async () => { try { await navigator.share({files: sa.files}); } catch (e) { if (e.name !== 'AbortError') alert('Sharing failed here. Use the ZIP or the single downloads.'); } };
+$('saClose').onclick = () => $('saveall').classList.remove('open');
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('review').classList.remove('open'); $('saveall').classList.remove('open'); } if ((e.ctrlKey||e.metaKey) && e.key === 'z' && !e.target.closest('input')) $('bUndo').click(); });
+
+if (location.protocol === 'file:') setStatus('<div class="alert b load">Opened as a local file: the text finder needs the page to be served (for example GitHub Pages, or <code>python3 -m http.server</code>). Everything else works.</div>');
+refreshAll();
+window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr};
+})();
+</script>
+</body>
+</html>
