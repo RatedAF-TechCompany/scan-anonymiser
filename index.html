@@ -17,229 +17,228 @@
   src:url("vendor/fonts/Inter-Variable.woff2") format("woff2-variations"),
       url("vendor/fonts/Inter-Variable.woff2") format("woff2");
 }
-/* Palette and type are all CSS variables so they can be swapped from :root alone. */
+/* =====================================================================
+   v5 design tokens. Palette is unchanged from v4 (black, white, the greys
+   already used, one blue accent for selected/active state only).
+   Spacing is an 8-point grid (4 is the single half-step, used only for
+   the inset inside segmented controls, switches and the stage controls).
+   Radii are concentric: see the "nested radius" block below.
+   ===================================================================== */
 :root{
   --font:"Inter",-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   --font-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-  --font-size:16px;
-  --font-size-body:16px;
-  --font-size-sm:14px;
-  --font-size-xs:13px;
-  --font-size-title:24px;
-  --font-size-display:44px;
-  --line-height:1.4;
-  --letter-tight:-0.03em;
-  --weight-regular:400;
-  --weight-medium:500;
-  --weight-semibold:700;
-  --weight-display:700;
 
-  --black:#000000;
-  --white:#FFFFFF;
-  --bg:var(--black);
-  --bg-alt:var(--white);
-  --panel:#1F1F1F;
-  --panel-muted:#1F1F1F;
-  --panel2:#1F1F1F;
-  --field:#F3F3F3;
-  --header-bg:var(--black);
-  --dock-bg:var(--white);
-  --stage:var(--black);
-  --input-bg:var(--field);
-  --track:#F3F3F3;
-  --redact:#000000;
+  /* type */
+  --fs-sm:14px; --fs-body:16px; --fs-lead:20px; --fs-title:40px;
+  --weight-regular:400; --weight-medium:500; --weight-bold:700;
 
-  --text:var(--white);
-  --text-on-light:var(--black);
-  --mut:#B3B3B3;
-  --mut-on-light:#4A4A4A;
-  --tertiary:#B3B3B3;
-  --text-on-primary:var(--white);
-  --text-on-dark:var(--white);
-  --invert:var(--white);
+  /* colour */
+  --black:#000000; --white:#FFFFFF;
+  --card:#1F1F1F;        /* panel fill */
+  --line:#4A4A4A;        /* quiet frame + dividers */
+  --mut:#B3B3B3;         /* labels, hints (10.4:1 on black, 7.9:1 on the card) */
+  --field:#F3F3F3;       /* text field fill */
+  --accent:#276EF1;      /* selected / active only */
 
-  --pri:var(--black);
-  --pri-border:var(--black);
-  --pri-text:var(--white);
-  --pri-on-dark:var(--white);
-  --pri-on-dark-text:var(--black);
-  --btn-bg:var(--white);
-  --btn-border:var(--black);
-  --btn-hover-border:var(--black);
-  --on-bg:var(--black);
-  --on-text:var(--white);
+  /* spacing: unitless numbers are for the radius maths, px tokens for layout */
+  --n-s0:4; --n-s1:8; --n-s2:16; --n-s3:24;
+  --s0:4px; --s1:8px; --s2:16px; --s3:24px; --s4:32px; --s5:40px; --s6:48px; --s7:56px; --s8:64px;
+  --side:var(--s3);            /* the one side margin */
+  --ctl:var(--s6);             /* every control is 48px or taller */
+  --primary-h:var(--s8);       /* the one primary action is 64px */
+  --dock-h:calc(var(--s2) * 2 + var(--primary-h));
+  --page:1120px;
 
-  --accent:#276EF1;
-  --acc:var(--accent);
-  --accent-blue:var(--accent);
-  --accent-pink:var(--accent);
-  --accent-green:var(--white);
-  --accent-purple:var(--white);
+  /* frames: thick and blocky, as asked for in v4 */
+  --n-bw:4; --n-bw-ctl:3;
+  --bw:4px; --bw-ctl:3px;
+  --n-r-frame:12; --n-r-ctl:8;
+  --r-frame:calc(var(--n-r-frame) * 1px);
+  --r-ctl:calc(var(--n-r-ctl) * 1px);
 
-  --ok:var(--white);
-  --okbg:var(--black);
-  --ok-border:var(--white);
-  --warn:var(--black);
-  --warn-bg:var(--white);
-  --warn-border:var(--black);
-  --warn-text:var(--black);
-  --bad:var(--black);
-  --bad-bg:var(--white);
-  --bad-border:var(--black);
-  --bad-text:var(--black);
-  --info-bg:var(--white);
-  --info-border:var(--black);
-  --info-text:var(--black);
-  --ocr:var(--white);
-  --heur:transparent;
-
-  --lock-bg:transparent;
-  --lock-border:var(--white);
-  --lock-text:var(--white);
-  --drop-dash:var(--black);
-  --drop-hover:var(--field);
-  --step-on-bg:var(--white);
-  --step-on-text:var(--black);
-  --thumb-placeholder-a:#1F1F1F;
-  --thumb-placeholder-b:#1F1F1F;
-  --badge-bg:#000000;
-  --overlay:#000000e0;
-  --shadow:none;
-  --shadow-dock:none;
-  --radius:10px;
-  --radius-lg:12px;
-  --radius-md:10px;
-  --radius-sm:8px;
-  --radius-xs:8px;
-  --radius-pill:999px;
-  --border-w:3px;
-  --border-w-frame:4px;
   --ease:cubic-bezier(.2,.8,.2,1);
   --spring:cubic-bezier(.3,1.5,.5,1);
-  --dock:92px;
 }
-@media (min-width:900px){:root{--font-size-display:56px}}
+@media (min-width:900px){:root{--fs-title:56px}}
+
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:var(--font-size);font-weight:var(--weight-regular);line-height:var(--line-height);overscroll-behavior-y:auto}
-body{padding-bottom:0}
-body.has-images{padding-bottom:calc(var(--dock) + env(safe-area-inset-bottom))}
-#app{transition:transform .4s var(--ease),opacity .4s var(--ease),filter .4s var(--ease);will-change:auto}
-body.focus-stage #app{transform:scale(.96);opacity:.45;filter:blur(2px) saturate(.8)}
-#dock{transition:transform .4s var(--ease),opacity .4s var(--ease),filter .4s var(--ease)}
-body.focus-stage #dock{opacity:.35;filter:blur(2px)}
-header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:0;position:sticky;top:0;background:var(--header-bg);z-index:5;flex-wrap:wrap}
-header .wordmark,header h1{font-size:var(--font-size-title);font-weight:var(--weight-medium);letter-spacing:var(--letter-tight);margin:0;color:var(--white)}
-header .lock{font-size:var(--font-size-xs);color:var(--lock-text);border:var(--border-w) solid var(--lock-border);background:var(--lock-bg);padding:6px 10px;border-radius:var(--radius-pill);min-height:32px;display:inline-flex;align-items:center;gap:6px}
-header .lock .ic{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2}
-header .sp{flex:1}
-.steps{display:flex;gap:8px;list-style:none;margin:0;padding:0;font-size:var(--font-size-xs);color:var(--white);font-weight:var(--weight-medium)}
-.steps li{display:flex;align-items:center;gap:6px;padding:8px 14px;border-radius:var(--radius-pill);border:2px solid var(--white);background:transparent;color:var(--white);min-height:44px}
-.steps li b{display:none}
-.steps li.on{color:var(--step-on-text);border-color:var(--step-on-bg);background:var(--step-on-bg)}
-.steps li.done{color:var(--white);border-color:var(--white);background:transparent}
-.wrap{display:grid;grid-template-columns:1fr 340px;gap:20px;padding:20px 16px 28px;max-width:1500px;margin:0 auto}
-body:not(.has-images) .wrap{grid-template-columns:1fr;max-width:640px;padding:28px 20px 48px}
-body:not(.has-images) aside,body:not(.has-images) .toolbar,body:not(.has-images) .stage,body:not(.has-images) #status{display:none}
-@media (max-width:900px){.wrap{grid-template-columns:1fr;padding:16px 12px 24px}body:not(.has-images) .wrap{padding:20px 16px 40px}.steps li span{display:inline}}
-button,.btn{font:inherit;font-weight:var(--weight-semibold);color:var(--pri-on-dark-text);background:var(--pri-on-dark);border:var(--border-w) solid var(--white);border-radius:var(--radius);padding:10px 16px;min-height:48px;min-width:48px;cursor:pointer;touch-action:manipulation;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-shadow:none}
-button:hover,.btn:hover{border-color:var(--white)}
-button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,#drop:focus-visible{outline:var(--border-w-frame) solid var(--accent);outline-offset:2px}
-button.on{background:var(--black);border:var(--border-w) solid var(--white);color:var(--white)}
-button.pri,.btn.pri{background:var(--pri);border-color:var(--pri-border);color:var(--pri-text);font-weight:var(--weight-semibold)}
-button.good{background:var(--black);border-color:var(--white);color:var(--white)}
-button:disabled,.btn[aria-disabled=true]{opacity:1;cursor:not-allowed;background:transparent;color:var(--mut);border:var(--border-w) solid var(--mut);box-shadow:none}
-#drop.compact .drop-field{display:block;border:0;background:transparent;padding:0;margin:0;min-height:0;flex:1;color:var(--text-on-light);font-weight:var(--weight-medium)}
+html,body{margin:0;background:var(--black);color:var(--white);font-family:var(--font);font-size:var(--fs-body);font-weight:var(--weight-regular);line-height:1.5;font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
+body{--page:1120px;padding-bottom:calc(var(--dock-h) + env(safe-area-inset-bottom))}
+body:not(.has-images){--page:640px}
+#app{transition:transform .4s var(--ease),opacity .4s var(--ease)}
+p,ul,ol,h1,h3{margin:0;padding:0}
+
+/* ---------- layout ---------- */
+header{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);max-width:var(--page);margin:0 auto;padding:var(--s2) var(--side);min-height:var(--s8)}
+.wordmark{font-size:var(--fs-body);font-weight:var(--weight-medium)}
+.lock{display:inline-flex;align-items:center;gap:var(--s1);color:var(--mut);font-size:var(--fs-sm)}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4);max-width:var(--page);margin:0 auto;padding:var(--s2) var(--side) var(--s6)}
+@media (min-width:900px){body.has-images .wrap{grid-template-columns:minmax(0,1fr) 360px}}
+.titleblock,footer{grid-column:1/-1}
+h1{font-size:var(--fs-title);font-weight:var(--weight-bold);line-height:1.1;letter-spacing:-.03em;text-align:left}
+.sub{margin-top:var(--s1);color:var(--mut);font-size:var(--fs-body)}
+body.has-images .sub{display:none}
+main{display:flex;flex-direction:column;gap:var(--s3);min-width:0}
+aside{display:flex;flex-direction:column;gap:var(--s2);align-self:start;min-width:0}
+body:not(.has-images) aside,body:not(.has-images) .toolbar,body:not(.has-images) .stage,body:not(.has-images) #status,body:not(.has-images) .rowhead{display:none}
+body.has-images #drop{display:none}
+.group{display:flex;flex-direction:column;gap:var(--s1)}
+.rowhead{display:flex;align-items:center;justify-content:space-between;gap:var(--s2)}
+.label,.card h3,.sec{color:var(--mut);font-size:var(--fs-sm);font-weight:var(--weight-regular)}
+.hint{color:var(--mut);font-size:var(--fs-sm)}
+
+/* ---------- buttons: one primary, everything else secondary ---------- */
+button,.btn{font:inherit;font-weight:var(--weight-regular);color:var(--white);background:transparent;border:var(--bw-ctl) solid var(--white);border-radius:var(--r-ctl);padding:0 var(--s2);min-height:var(--ctl);min-width:var(--ctl);cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;gap:var(--s1)}
+button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,#drop:focus-visible,.thumb:focus-visible .fr{outline:var(--bw) solid var(--accent);outline-offset:var(--s0)}
+button:disabled{cursor:not-allowed;color:var(--mut);border-color:var(--mut);background:transparent}
+.pri{width:100%;min-height:var(--primary-h);font-size:var(--fs-lead);font-weight:var(--weight-bold);color:var(--white);background:var(--black);border:var(--bw-ctl) solid var(--black);border-radius:var(--r-frame)}
+.pri:disabled{color:var(--mut);background:var(--black);border-color:var(--black)}
 .ic{width:20px;height:20px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-#drop{border:var(--border-w-frame) solid var(--black);border-radius:var(--radius-lg);padding:28px 20px 24px;text-align:left;background:var(--field);cursor:pointer;min-height:160px;box-shadow:none;color:var(--text-on-light)}
-#drop.drag{border-color:var(--accent);background:var(--white)}
-#drop.compact{padding:12px 14px;font-size:var(--font-size-body);min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px}
-#drop.compact .big,#drop.compact small,#drop.compact .fmts{display:none}
-#drop .big{font-size:var(--font-size-display);font-weight:var(--weight-display);letter-spacing:var(--letter-tight);line-height:1.05;margin:0 0 12px;color:var(--text-on-light)}
-#drop small,#drop .fmts{color:var(--mut-on-light);font-size:var(--font-size-body)}
-#drop .cta{margin:20px 0 0;pointer-events:none;background:var(--black);border:var(--border-w) solid var(--black);color:var(--white);font-weight:var(--weight-semibold);min-height:56px;padding:12px 24px;border-radius:var(--radius);width:auto}
-#drop.compact .cta{margin:0 0 0 auto;min-height:48px;padding:8px 18px}
-body:not(.has-images) #drop{background:var(--field);border-color:var(--black)}
+
+/* ---------- the bottom bar holds the one primary action ---------- */
+#dock{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--white);padding:var(--s2) 0 calc(var(--s2) + env(safe-area-inset-bottom))}
+.dock-in{max-width:var(--page);margin:0 auto;padding:0 var(--side)}
+@media (min-width:900px){body.has-images .dock-in{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:var(--s4);padding-inline:var(--side)}}
+
+/* ---------- empty state ---------- */
+#drop{display:flex;flex-direction:column;justify-content:center;gap:var(--s1);min-height:160px;padding:var(--s3);border:var(--bw) solid var(--white);border-radius:var(--r-frame);background:transparent;cursor:pointer}
+#drop.drag{border-color:var(--accent);background:var(--card)}
+.drop-title{font-size:var(--fs-lead);font-weight:var(--weight-bold);letter-spacing:-.01em}
+.fmts{color:var(--mut);font-size:var(--fs-sm)}
+
+/* ---------- thumbnails ---------- */
 .rb{overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .rb-inner{will-change:transform}
-#thumbs{overflow-x:auto;overflow-y:hidden;margin:8px 0}
-#thumbsIn{display:flex;gap:10px;padding:2px;min-height:88px}
-.thumb{position:relative;flex:0 0 auto;width:108px;height:84px;border-radius:var(--radius-sm);border:var(--border-w-frame) solid var(--white);overflow:hidden;cursor:pointer;background:var(--stage);padding:0}
-.thumb.sel{border-color:var(--accent)}
+#thumbs{overflow-x:auto;overflow-y:hidden}
+#thumbsIn{display:flex;gap:var(--s2);padding:var(--s1) 0}
+.thumb{flex:0 0 auto;width:112px;display:flex;flex-direction:column;gap:var(--s1);cursor:pointer;padding:0;background:none;border:0;color:var(--white)}
+.thumb .fr{position:relative;height:88px;border:var(--bw) solid var(--line);border-radius:var(--r-ctl);overflow:hidden;background:var(--black)}
+.thumb.sel .fr{border-color:var(--accent)}
 .thumb canvas{width:100%;height:100%;object-fit:contain;display:block}
 .thumb .tb{position:absolute;inset:0;pointer-events:none}
-.thumb .tb i{position:absolute;background:var(--overlay);box-shadow:none}
-.thumb .tp{position:absolute;left:0;bottom:0;height:4px;width:0;background:var(--white)}
-.thumb.ph{display:grid;place-items:center;color:var(--mut);font-size:var(--font-size-xs);background:var(--panel);border-color:var(--white)}
-.badge{position:absolute;left:4px;top:4px;font-size:11px;padding:2px 6px;border-radius:var(--radius-xs);background:var(--black);color:var(--white);border:2px solid var(--white);font-weight:var(--weight-semibold);max-width:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.badge.w,.badge.b,.badge.ok,.badge.run{color:var(--white);background:var(--black);border-color:var(--white)}
-.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px}
-.stage{background:var(--stage);border:var(--border-w-frame) solid var(--white);border-radius:var(--radius-lg);display:flex;justify-content:center;align-items:center;min-height:240px;overflow:hidden;overflow:clip;position:relative;contain:paint;box-shadow:none}
+.thumb .tb i{position:absolute;background:var(--black)}
+.thumb .tp{position:absolute;left:0;bottom:0;height:var(--s0);width:0;background:var(--white)}
+.thumb.ph{height:88px;border:var(--bw) solid var(--line);border-radius:var(--r-ctl);align-items:center;justify-content:center;color:var(--mut);font-size:var(--fs-sm)}
+.badge{color:var(--mut);font-size:var(--fs-sm);line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.badge.b{color:var(--white);font-weight:var(--weight-bold)}
+
+/* ---------- tool row ---------- */
+.toolbar{display:flex;flex-wrap:wrap;gap:var(--s1)}
+.seg{--r1:var(--n-r-frame);--rc2:var(--r1);--d2:calc(var(--n-bw) + var(--n-s0));display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:var(--s0);padding:var(--s0);border:var(--bw) solid var(--white);border-radius:calc(1px * var(--r1));background:var(--black)}
+.toolbar .seg{flex:1 1 auto;min-width:200px}
+.seg button{border:0;min-height:var(--ctl);padding:0 var(--s2);font-weight:var(--weight-regular);background:transparent;color:var(--white);--rb2:var(--n-r-ctl)}
+.seg button.on,.seg button[aria-pressed=true]{background:var(--white);color:var(--black);font-weight:var(--weight-bold)}
+
+/* ---------- stage ---------- */
+.stage{--rc:var(--n-r-frame);--d:calc(var(--n-bw) + var(--n-s1));position:relative;display:flex;justify-content:center;align-items:center;min-height:240px;overflow:hidden;overflow:clip;contain:paint;background:var(--black);border:var(--bw) solid var(--white);border-radius:var(--r-frame)}
 #view{display:block;touch-action:none;cursor:crosshair;transform-origin:0 0}
 #view.pan{cursor:grab}
 #view.spring{transition:transform .55s cubic-bezier(.2,1.3,.35,1)}
-.sctl{position:absolute;display:flex;gap:6px;z-index:2}
-.sctl.tr{top:8px;right:8px}
-.sctl.br{bottom:8px;right:8px}
-.sctl button{background:var(--white);color:var(--black);border:var(--border-w) solid var(--black);box-shadow:none;min-width:44px;min-height:44px;padding:8px}
-#status{margin-top:12px;font-size:var(--font-size-body);min-height:22px}
-.alert{padding:12px 14px;border-radius:var(--radius-sm);margin-top:8px;font-size:var(--font-size-body);background:var(--white);border:var(--border-w) solid var(--black);color:var(--black)}
-.alert.w,.alert.b,.alert.i{background:var(--white);border-color:var(--black);color:var(--black)}
-aside{display:flex;flex-direction:column;gap:16px;align-self:start;min-width:0}
-main{min-width:0}
-.card{background:var(--panel);border:var(--border-w) solid var(--white);border-radius:var(--radius-md);padding:16px 16px 18px;box-shadow:none;color:var(--white)}
-.card h3,.sec-label{margin:0 0 10px;font-size:var(--font-size-sm);font-weight:var(--weight-medium);letter-spacing:0;color:var(--mut);text-transform:none}
-details.card>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;min-height:48px;margin:-16px;padding:16px;font-weight:var(--weight-semibold);border-radius:var(--radius-md);color:var(--white)}
-details.card[open]>summary{margin-bottom:0}
+.sctl{position:absolute;display:flex;gap:var(--s1);z-index:2}
+.sctl.tr{top:var(--s1);right:var(--s1)}
+.sctl.br{bottom:var(--s1);right:var(--s1)}
+.sctl button{width:var(--ctl);padding:0;background:var(--black);color:var(--white)}
+.sctl button.on,.sctl button[aria-pressed=true]{background:var(--white);color:var(--black)}
+.chip{--d:calc(var(--n-bw) + var(--n-s2));position:absolute;left:50%;top:var(--s2);transform:translateX(-50%) scale(.8);display:flex;align-items:center;gap:var(--s1);padding:var(--s1) var(--s2);background:var(--white);color:var(--black);border:var(--bw-ctl) solid var(--black);font-weight:var(--weight-bold);opacity:0;pointer-events:none;z-index:3;box-shadow:0 8px 24px rgb(0 0 0 / .48)}
+
+/* ---------- status: plain text, not pills ---------- */
+#status{display:flex;flex-direction:column;gap:var(--s1)}
+#status:empty{display:none}
+.alert{color:var(--mut);font-size:var(--fs-body)}
+.alert.w{color:var(--white)}
+.alert.b{color:var(--black);background:var(--white);font-weight:var(--weight-bold);padding:var(--s2);border-radius:var(--r-ctl)}
+.alert code{font-family:var(--font-mono)}
+
+/* ---------- cards ---------- */
+.card{--rc:var(--n-r-frame);--d:calc(var(--n-bw-ctl) + var(--n-s2));background:var(--card);border:var(--bw-ctl) solid var(--line);border-radius:var(--r-frame);padding:var(--s2);color:var(--white)}
+.card h3{margin-bottom:var(--s1)}
+details.card{padding:0}
+details.card>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:var(--s7);padding:var(--s1) var(--s2);font-weight:var(--weight-medium)}
 details.card>summary::-webkit-details-marker{display:none}
-details.card>summary::after{content:"";width:10px;height:10px;border-right:2px solid var(--white);border-bottom:2px solid var(--white);transform:rotate(45deg);margin-right:4px}
+details.card>summary::after{content:"";width:var(--s1);height:var(--s1);margin:0 var(--s0) 0 var(--s1);border-right:var(--bw-ctl) solid var(--white);border-bottom:var(--bw-ctl) solid var(--white);transform:rotate(45deg);flex:none}
 details.card[open]>summary::after{transform:rotate(-135deg)}
-details.card .inner{padding-top:14px}
-.row{display:flex;align-items:center;gap:8px;margin:2px 0;flex-wrap:wrap}
-.chk-row{display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer;width:100%;color:var(--white)}
-.chk-row input{width:24px;height:24px;accent-color:var(--black);flex:0 0 auto}
-.sec{margin:16px 0 6px;font-size:var(--font-size-sm);color:var(--mut);font-weight:var(--weight-medium);text-transform:none;letter-spacing:0}
-input[type=text],select{font:inherit;background:var(--field);color:var(--text-on-light);border:var(--border-w) solid var(--black);border-radius:var(--radius-sm);padding:10px 12px;width:100%;min-height:52px}
-.sl{display:grid;grid-template-columns:60px 1fr 44px;gap:8px;align-items:center;margin:2px 0;color:var(--white)}
-.sl span:last-child{text-align:right;color:var(--mut);font-variant-numeric:tabular-nums}
-input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:48px;width:100%;margin:0;touch-action:pan-y}
-input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:var(--field)}
-input[type=range]::-moz-range-track{height:8px;border-radius:4px;background:var(--field)}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-10px;border-radius:4px;background:var(--black);border:var(--border-w) solid var(--white)}
-input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:4px;background:var(--black);border:var(--border-w) solid var(--white)}
-.hint{font-size:var(--font-size-sm);color:var(--mut)}
-#sugs{max-height:260px;border:var(--border-w) solid var(--white);border-radius:var(--radius-sm);margin-top:8px;background:var(--black)}
-#sugs.empty{display:none}
-.sug{display:flex;gap:10px;align-items:center;padding:0 10px;min-height:48px;border-bottom:2px solid #333;font-size:var(--font-size-body);cursor:pointer;color:var(--white)}
-.sug:last-child{border-bottom:0}
-.sug input{width:24px;height:24px;accent-color:var(--black);flex:0 0 auto}
-.sug .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono)}
-.dot{width:12px;height:12px;border-radius:2px;flex:0 0 auto;border:2px solid var(--white);background:var(--white)}
+summary .count{margin-left:auto;color:var(--mut);font-size:var(--fs-sm);font-weight:var(--weight-regular)}
+details.card .inner{display:flex;flex-direction:column;gap:var(--s1);padding:0 var(--s2) var(--s2)}
+.sec{margin-top:var(--s2)}
+.sec:first-child{margin-top:0}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:var(--s1)}
+.btns .wide{grid-column:1/-1}
+.field{display:flex;flex-direction:column;gap:var(--s1)}
+input[type=text],select{font:inherit;background:var(--field);color:var(--black);border:var(--bw-ctl) solid var(--field);padding:0 var(--s2);width:100%;min-height:var(--s7)}
+input[type=text]::placeholder{color:var(--line);opacity:1}
+.legend{display:flex;align-items:center;gap:var(--s1);flex-wrap:wrap}
+.dot{display:inline-block;width:12px;height:12px;flex:0 0 auto;border:2px solid var(--white);background:var(--white)}
 .dot.heur{background:transparent}
-footer{max-width:1500px;margin:0 auto;padding:8px 20px 40px;color:var(--mut);font-size:var(--font-size-sm)}
-footer li{margin:8px 0}
-footer b{color:var(--white);font-weight:var(--weight-semibold)}
-#dock{position:fixed;left:0;right:0;bottom:0;transform:none;width:auto;display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--dock-bg);border:0;border-top:var(--border-w) solid var(--black);border-radius:0;box-shadow:none;z-index:8}
-#dock button{min-height:56px;font-size:var(--font-size);border-radius:var(--radius)}
-#dock .main{flex:1;background:var(--black);color:var(--white);border:var(--border-w) solid var(--black);font-weight:var(--weight-semibold)}
-#dock #bAdd{background:var(--white);color:var(--black);border:var(--border-w) solid var(--black);min-width:56px}
-body.focus-stage #dock{transform:none}
-.prog{height:5px;background:#333;border-radius:0;overflow:hidden;margin-top:6px}
-.prog i{display:block;height:100%;width:0;background:var(--white);transition:width .2s}
+
+/* switch rows (large, 56px tall hit area) */
+.chk-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:var(--s7);cursor:pointer;width:100%}
+.switch{--rc2:var(--r1);--d2:calc(var(--n-bw) + var(--n-s0));-webkit-appearance:none;appearance:none;flex:none;position:relative;width:var(--s8);height:var(--s5);margin:0;border:var(--bw) solid var(--white);background:var(--black);cursor:pointer}
+.switch::after{content:"";position:absolute;top:var(--s0);left:var(--s0);width:var(--s3);height:var(--s3);background:var(--white);transition:transform .2s var(--ease)}
+.switch:checked{background:var(--accent)}
+.switch:checked::after{transform:translateX(var(--s3))}
+.switch:disabled{border-color:var(--line);cursor:not-allowed}
+.switch:disabled::after{background:var(--line)}
+
+/* sliders */
+.sl{display:grid;grid-template-columns:72px minmax(0,1fr) var(--s7);gap:var(--s1);align-items:center}
+.sl span:first-child{color:var(--mut);font-size:var(--fs-sm)}
+.sl span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:var(--ctl);width:100%;margin:0;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:var(--s1);border-radius:calc(1px * var(--r1));background:var(--field)}
+input[type=range]::-moz-range-track{height:var(--s1);border-radius:calc(1px * var(--r1));background:var(--field)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:var(--s4);height:var(--s4);margin-top:calc((var(--s1) - var(--s4)) / 2);border-radius:calc(1px * var(--r1));background:var(--black);border:var(--bw-ctl) solid var(--white)}
+input[type=range]::-moz-range-thumb{width:var(--s4);height:var(--s4);border-radius:calc(1px * var(--r1));background:var(--black);border:var(--bw-ctl) solid var(--white)}
+
+/* found-text list: plain divided rows */
+#sugs{max-height:256px}
+#sugs.empty{display:none}
+.sug{display:flex;align-items:center;gap:var(--s2);min-height:var(--s7);border-top:2px solid var(--line);cursor:pointer}
+.sug .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:var(--fs-sm)}
+
+/* ---------- notes ---------- */
+.notes{list-style:none;display:grid;gap:var(--s2);color:var(--mut);font-size:var(--fs-sm)}
+.notes b{color:var(--white);font-weight:var(--weight-medium)}
+.notes code{font-family:var(--font-mono)}
+
+/* =====================================================================
+   Nested radius. For an element with outer radius Rc, whose edge sits
+   D = border + padding inside it, and whose own radius would be Rb:
+     inner = max(Rc - D, Rc/2, Rc/2 + (Rb - Rc/2) * clamp(0, (D - Rc)/Rc, 1))
+   --rc and --d come from the container, --rb is the part's own radius, so
+   smaller parts get tighter corners. --r1 is for parts inside a frame,
+   --r2 for parts inside those (segments in a segmented control, knob in a
+   switch). All values are unitless numbers; multiply by 1px to use them.
+   ===================================================================== */
+.card :is(button,input[type=text],select,input[type=range],.switch,.seg),
+.stage .sctl button,.chip{
+  --rb:var(--n-r-ctl);
+  --r1:max(calc(var(--rc) - var(--d)),calc(var(--rc) / 2),calc(var(--rc) / 2 + (var(--rb) - var(--rc) / 2) * clamp(0,(var(--d) - var(--rc)) / var(--rc),1)));
+  border-radius:calc(1px * var(--r1));
+}
+.card .seg{--rb:var(--n-r-frame)}
+.card input[type=range]{--rb:4;border-radius:0}
+.chip{border-radius:calc(1px * var(--r1))}
+.seg button,.card .seg button,.switch::after{
+  --rb2:var(--n-r-ctl);
+  --r2:max(calc(var(--rc2) - var(--d2)),calc(var(--rc2) / 2),calc(var(--rc2) / 2 + (var(--rb2) - var(--rc2) / 2) * clamp(0,(var(--d2) - var(--rc2)) / var(--rc2),1)));
+  border-radius:calc(1px * var(--r2));
+}
+
+/* ---------- motion (kept from v4) ---------- */
 @keyframes wipe{from{clip-path:inset(100% 0 0 0);transform:scale(.98);opacity:.4}to{clip-path:inset(0 0 0 0);transform:none;opacity:1}}
 .reveal{animation:wipe .6s var(--ease) both}
 .chk{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .chk path{stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .38s .1s ease-out}
-@keyframes pulse{0%{transform:scale(1)}35%{transform:scale(1.04)}65%{transform:scale(.99)}100%{transform:scale(1)}}
-.okpulse{background:var(--black)!important;border-color:var(--black)!important;color:var(--white);animation:pulse .6s var(--spring)}
+@keyframes pulse{0%{transform:scale(1)}35%{transform:scale(1.02)}65%{transform:scale(.995)}100%{transform:scale(1)}}
+.okpulse{animation:pulse .6s var(--spring)}
 [data-alt] .chk path,.chk.drawn path{stroke-dashoffset:0}
-.chip{position:absolute;left:50%;top:14px;transform:translateX(-50%) scale(.8);display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:var(--radius);background:var(--white);color:var(--black);border:var(--border-w) solid var(--black);font-weight:var(--weight-semibold);opacity:0;pointer-events:none;z-index:3}
 .chip.show{animation:chip 1.5s var(--spring) both}
 .chip.show .chk path{animation:draw .4s .1s ease-out both}
 @keyframes chip{0%{opacity:0;transform:translateX(-50%) scale(.7)}18%{opacity:1;transform:translateX(-50%) scale(1.06)}30%{transform:translateX(-50%) scale(.99)}40%,80%{opacity:1;transform:translateX(-50%) scale(1)}100%{opacity:0;transform:translateX(-50%) scale(.95)}}
 @keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 .swap{display:inline-grid;align-items:center;justify-items:center}
-.swap>*{grid-area:1/1;display:inline-flex;align-items:center;gap:8px;transition:opacity .3s ease,filter .3s ease,transform .3s var(--spring)}
+.swap>*{grid-area:1/1;display:inline-flex;align-items:center;gap:var(--s1);transition:opacity .3s ease,filter .3s ease,transform .3s var(--spring)}
 .swap>.b{opacity:0;filter:blur(6px);transform:scale(.6)}
 [data-alt] .swap>.a{opacity:0;filter:blur(6px);transform:scale(.6)}
 [data-alt] .swap>.b{opacity:1;filter:blur(0);transform:none}
@@ -250,16 +249,6 @@ body.focus-stage #dock{transform:none}
   *,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important;transition-delay:0s!important;scroll-behavior:auto!important}
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
 }
-
-.drop-field{display:none}
-body:not(.has-images) #drop{background:transparent;border:0;padding:0;min-height:0;color:var(--white);text-align:left}
-body:not(.has-images) #drop .big{color:var(--white);margin-bottom:14px}
-body:not(.has-images) #drop .fmts,body:not(.has-images) #drop small{color:var(--mut)}
-body:not(.has-images) .drop-field{display:block;background:var(--field);color:var(--text-on-light);border:var(--border-w-frame) solid var(--white);border-radius:var(--radius-lg);min-height:56px;padding:16px 18px;margin-top:22px;font-size:var(--font-size-body);font-weight:var(--weight-medium)}
-body:not(.has-images) #drop .cta{background:var(--white);color:var(--black);border:var(--border-w) solid var(--white);margin-top:16px;width:100%;max-width:280px}
-#drop.compact{background:var(--field);color:var(--text-on-light);border:var(--border-w-frame) solid var(--white)}
-#drop.compact .cta{background:var(--black);color:var(--white);border-color:var(--black)}
-aside .row button,aside .inner button{background:var(--white);color:var(--black);border:var(--border-w) solid var(--white)}
 </style>
 </head>
 <body>
@@ -280,31 +269,33 @@ aside .row button,aside .inner button{background:var(--white);color:var(--black)
 
 <div id="app">
 <header>
-  <h1 class="wordmark">Scan Anonymiser</h1>
+  <span class="wordmark">Scan Anonymiser</span>
   <span class="lock" title="Images are processed in this browser only. The page's security policy blocks any connection outside this site."><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> On-device only</span>
-  <span class="sp"></span>
-  <ol class="steps" id="steps" aria-label="Steps">
-    <li data-s="1" class="on"><b>1</b><span>Add</span></li>
-    <li data-s="2"><b>2</b><span>Download</span></li>
-  </ol>
 </header>
 
 <div class="wrap">
+<div class="titleblock">
+  <h1 id="title">Hide patient details</h1>
+  <p class="sub" id="sub">Black out names, IDs and dates on scans before you post them.</p>
+</div>
+
 <main>
   <div id="drop" class="reveal" tabindex="0" role="button" aria-label="Add scan images">
-    <div class="big">Drop scan images here</div>
-    <div class="fmts">JPG · PNG · WebP · HEIC · DICOM</div>
-    <div><small>Nothing is uploaded. Images stay on this device.</small></div>
-    <div class="drop-field">Tap or drop files to add scans</div>
-    <div class="btn cta"><svg class="ic"><use href="#i-plus"/></svg> Add scans</div>
+    <div class="drop-title">Drop scans here</div>
+    <div class="fmts">JPG, PNG, WebP, HEIC, DICOM</div>
     <input id="file" type="file" multiple accept="image/*,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
   </div>
-  <div id="thumbs" class="rb" hidden><div id="thumbsIn" class="rb-inner"></div></div>
+  <div class="group">
+    <div class="rowhead"><span class="label" id="imgCount"></span><button id="bAdd">Add more</button></div>
+    <div id="thumbs" class="rb" hidden><div id="thumbsIn" class="rb-inner"></div></div>
+  </div>
 
   <div class="toolbar" id="toolbar">
-    <button id="mBox" class="on" title="Drag on the image to draw a black box"><svg class="ic"><use href="#i-box"/></svg> Black box</button>
-    <button id="mCrop" title="Drag to choose the part to keep. Everything outside is thrown away."><svg class="ic"><use href="#i-crop"/></svg> Crop</button>
-    <button id="bUndo" title="Undo last box"><svg class="ic"><use href="#i-undo"/></svg> Undo</button>
+    <div class="seg" role="group" aria-label="Tool">
+      <button id="mBox" class="on" aria-pressed="true" title="Drag on the image to draw a black box">Black box</button>
+      <button id="mCrop" aria-pressed="false" title="Drag to choose the part to keep. Everything outside is thrown away.">Crop</button>
+    </div>
+    <button id="bUndo" title="Undo last box">Undo</button>
     <button id="bClearCrop" hidden>Clear crop</button>
   </div>
   <div class="stage" id="stage">
@@ -330,67 +321,71 @@ aside .row button,aside .inner button{background:var(--white);color:var(--black)
     <h3>Cover bands</h3>
     <div class="sl"><span>Top</span><input type="range" id="bTop" min="0" max="40" step="0.5" aria-label="Top band"><span id="vTop"></span></div>
     <div class="sl"><span>Bottom</span><input type="range" id="bBottom" min="0" max="40" step="0.5" aria-label="Bottom band"><span id="vBottom"></span></div>
-    <div class="hint">Text found anywhere else is boxed automatically.</div>
   </div>
 
   <div class="card">
-    <h3>Watermark (optional)</h3>
+    <h3>Watermark</h3>
     <input type="text" id="wmText" placeholder="@yourhandle" maxlength="60" aria-label="Watermark text">
   </div>
 
   <details class="card" id="foundBox">
-    <summary>Found text <span class="hint" id="foundCount"></span></summary>
+    <summary>Found text <span class="count" id="foundCount"></span></summary>
     <div class="inner">
-      <div class="row"><button id="bSugOn">Keep all</button><button id="bSugOff">Remove all</button></div>
+      <div class="btns"><button id="bSugOn">Cover all</button><button id="bSugOff">Uncover all</button></div>
       <div id="sugs" class="rb empty"><div id="sugsIn" class="rb-inner"></div></div>
-      <p class="hint">The text finder is a helper, not a guarantee. It can miss small, faint or stylised text. Check every image by eye. <span class="dot" style="display:inline-block;vertical-align:middle"></span> read text · <span class="dot heur" style="display:inline-block;vertical-align:middle"></span> text-like mark · tap a box on the image to keep or remove it.</p>
+      <p class="hint">The finder can miss small, faint or stylised text. Check every image by eye.</p>
+      <p class="hint legend"><span class="dot"></span> text <span class="dot heur"></span> text-like mark</p>
     </div>
   </details>
 
   <details class="card" id="more">
     <summary>More options</summary>
     <div class="inner">
-      <div class="sec" style="margin-top:0">This image</div>
-      <label class="chk-row"><input type="checkbox" id="ownLayout"> <span>Masks for this image only <span class="hint" id="layoutHint"></span></span></label>
+      <div class="sec">This image</div>
+      <label class="chk-row"><span>Separate masks</span><input type="checkbox" class="switch" id="ownLayout"></label>
       <div class="sl"><span>Left</span><input type="range" id="bLeft" min="0" max="40" step="0.5" aria-label="Left band"><span id="vLeft"></span></div>
       <div class="sl"><span>Right</span><input type="range" id="bRight" min="0" max="40" step="0.5" aria-label="Right band"><span id="vRight"></span></div>
-      <div class="row"><button id="bResetBands">Reset bands</button><button id="bClearBoxes">Clear boxes</button><button id="bRemove">Remove image</button></div>
+      <div class="btns"><button id="bResetBands">Reset bands</button><button id="bClearBoxes">Clear boxes</button><button id="bRemove" class="wide">Remove image</button></div>
 
       <div class="sec">Text finder</div>
-      <label class="chk-row"><input type="checkbox" id="ocrAuto"> <span>Scan for text automatically</span></label>
-      <label class="chk-row"><input type="checkbox" id="ocrThorough"> <span>Thorough (2 passes, slower)</span></label>
-      <label class="chk-row"><input type="checkbox" id="heurOn"> <span>Also flag bright text-like marks outside the scan</span></label>
-      <div class="row"><label for="ocrSens" style="flex:1">Sensitivity</label><select id="ocrSens" style="width:auto"><option value="normal">Normal</option><option value="high">High (more boxes)</option></select></div>
-      <div class="row"><button id="bOcr">Scan this image</button><button id="bOcrAll">Scan all</button></div>
+      <label class="chk-row"><span>Scan automatically</span><input type="checkbox" class="switch" id="ocrAuto"></label>
+      <label class="chk-row"><span>Two passes (slower)</span><input type="checkbox" class="switch" id="ocrThorough"></label>
+      <label class="chk-row"><span>Flag text-like marks</span><input type="checkbox" class="switch" id="heurOn"></label>
+      <div class="field"><span class="hint">Sensitivity</span>
+        <div class="seg" id="ocrSens" role="group" aria-label="Sensitivity"><button data-v="normal">Normal</button><button data-v="high">High</button></div>
+      </div>
+      <div class="btns"><button id="bOcr">Scan image</button><button id="bOcrAll">Scan all</button></div>
 
-      <div class="sec">Watermark details</div>
-      <label class="chk-row"><input type="checkbox" id="wmOn"> <span>Add watermark</span></label>
-      <div class="row"><label for="wmCorner" style="flex:1">Corner</label><select id="wmCorner" style="width:auto"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option><option value="c">Centre</option></select></div>
+      <div class="sec">Watermark</div>
+      <label class="chk-row"><span>Add watermark</span><input type="checkbox" class="switch" id="wmOn"></label>
+      <div class="field"><label class="hint" for="wmCorner">Corner</label><select id="wmCorner"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option><option value="c">Centre</option></select></div>
       <div class="sl"><span>Size</span><input type="range" id="wmSize" min="1.5" max="10" step="0.5" aria-label="Watermark size"><span id="vWmSize"></span></div>
       <div class="sl"><span>Opacity</span><input type="range" id="wmOpacity" min="10" max="100" step="5" aria-label="Watermark opacity"><span id="vWmOp"></span></div>
     </div>
   </details>
 </aside>
-</div>
 
 <footer>
-  <ul>
-    <li><b>Check every image by eye before posting.</b> Auto bands and the text finder help, but they can miss things such as names in unusual places, handwriting on paper, or reflections in a photo of a screen.</li>
-    <li><b>Metadata removed.</b> Every image is saved as a fresh JPEG drawn from pixels only: no EXIF, GPS, timestamps, device info, DICOM tags or original file name. Files get random names like <code>scan-3fa91c.jpg</code>.</li>
-    <li><b>Irreversible.</b> Black areas replace the original pixels in the saved file. They can't be lifted or unmasked. Cropping discards everything outside the crop.</li>
-    <li><b>On-device only.</b> Images are never uploaded. The page's security policy blocks connections to any other site, and there are no analytics.</li>
+  <ul class="notes">
+    <li><b>Check every image by eye.</b> The finder can miss names in odd places, handwriting and reflections.</li>
+    <li><b>Metadata removed.</b> Each image is redrawn from pixels and saved as a new JPEG with a random name, like <code>scan-3fa91c.jpg</code>.</li>
+    <li><b>Irreversible.</b> Black areas replace the original pixels. Cropping discards the rest.</li>
+    <li><b>On-device only.</b> Nothing is uploaded, and there are no analytics.</li>
   </ul>
 </footer>
+</div><!-- /.wrap -->
 </div><!-- /#app -->
 
-<div id="dock" hidden>
-  <button id="bAdd" aria-label="Add more scans"><svg class="ic"><use href="#i-plus"/></svg></button>
-  <button id="bDownload" class="pri main" disabled aria-label="Download images">
-    <span class="swap">
-      <span class="a"><svg class="ic"><use href="#i-save"/></svg> <span id="bDownloadLbl">Download images</span></span>
-      <span class="b" aria-hidden="true"><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg> Downloaded</span>
-    </span>
-  </button>
+<div id="dock">
+  <div class="dock-in">
+    <button id="bStart" class="pri">Add scans</button>
+    <button id="bDownload" class="pri" disabled hidden>
+      <span class="swap">
+        <span class="a"><span id="bDownloadLbl">Download images</span></span>
+        <span class="b" aria-hidden="true"><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg> Downloaded</span>
+      </span>
+    </button>
+  </div>
 </div>
 
 <script src="vendor/dicomParser.min.js"></script>
@@ -970,14 +965,14 @@ rubberBand($('thumbs'), $('thumbsIn'), 'x'); rubberBand($('sugs'), $('sugsIn'), 
 
 // ---------- chrome: thumbnails, status, steps, dock ----------
 function badgeFor(img) {
-  if (img.ocr === 'running') return ['run', `${Math.round(img.progress * 100)}%`];
-  if (img.ocr === 'queued') return ['run', '… queued'];
-  if (img.ocr === 'failed') return ['b', '! scan failed'];
-  if (img.ocr !== 'done') return ['w', 'not scanned'];
+  if (img.ocr === 'running') return ['run', `Finding text ${Math.round(img.progress * 100)}%`];
+  if (img.ocr === 'queued') return ['run', 'Queued'];
+  if (img.ocr === 'failed') return ['b', 'Scan failed'];
+  if (img.ocr !== 'done') return ['w', 'Not scanned'];
   const a = assess(img);
   if (a.uncovered) return ['b', `${a.uncovered} visible`];
-  if (a.outside) return ['w', `${a.outside} found`];
-  return ['ok', 'OK'];
+  if (a.outside) return ['w', `${a.outside} boxed`];
+  return ['ok', 'Covered'];
 }
 function thumbBands(img, el) {
   const b = el.querySelector('.tb'); b.innerHTML = '';
@@ -991,10 +986,11 @@ function renderThumbs() {
   state.images.forEach((img, i) => {
     const el = document.createElement('div'); el.className = 'thumb' + (i === state.sel ? ' sel' : ''); el.title = img.label; el.setAttribute('role', 'button'); el.tabIndex = 0;
     const c = document.createElement('canvas'), s = Math.min(104 / img.w, 80 / img.h) * 2; c.width = Math.max(1, Math.round(img.w * s)); c.height = Math.max(1, Math.round(img.h * s));
-    c.getContext('2d').drawImage(img.canvas, 0, 0, c.width, c.height); el.appendChild(c);
-    const tb = document.createElement('div'); tb.className = 'tb'; el.appendChild(tb); thumbBands(img, el);
+    c.getContext('2d').drawImage(img.canvas, 0, 0, c.width, c.height);
+    const fr = document.createElement('div'); fr.className = 'fr'; fr.appendChild(c); el.appendChild(fr);
+    const tb = document.createElement('div'); tb.className = 'tb'; fr.appendChild(tb); thumbBands(img, el);
     const [cls, txt] = badgeFor(img), b = document.createElement('span'); b.className = 'badge ' + cls; b.textContent = txt; el.appendChild(b);
-    const p = document.createElement('div'); p.className = 'tp'; p.style.width = (img.ocr === 'running' ? Math.round(img.progress * 100) : 0) + '%'; el.appendChild(p);
+    const p = document.createElement('div'); p.className = 'tp'; p.style.width = (img.ocr === 'running' ? Math.round(img.progress * 100) : 0) + '%'; fr.appendChild(p);
     const pick = e => { const done = tapStart('switch-image', e); state.sel = i; state.preview = false; setPreviewBtn(); renderThumbs(); refreshAll(); done(); };
     el.onclick = pick; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e); } };
     t.appendChild(el);
@@ -1004,11 +1000,17 @@ function renderThumbs() {
   renderChrome();
 }
 function renderChrome() {
-  $('drop').classList.toggle('compact', state.images.length + state.pending.length > 0);
-  const n = state.images.length, img = cur();
-  dock.hidden = !n; $('bDownload').disabled = !n || !!downloadBusy;
-  const step = n ? 2 : 1;
-  $('steps').querySelectorAll('li').forEach(li => { const s = +li.dataset.s; li.classList.toggle('on', s === step); li.classList.toggle('done', s < step); });
+  const n = state.images.length, pend = state.pending.length;
+  dock.hidden = false;
+  $('bStart').hidden = n > 0; $('bDownload').hidden = !n;
+  $('bDownload').disabled = !n || !!downloadBusy;
+  $('title').textContent = n ? 'Review images' : 'Hide patient details';
+  $('imgCount').textContent = n ? `${n} ${n === 1 ? 'image' : 'images'}` : '';
+  if (!downloadBusy) setDownloadLabel();
+}
+function setDownloadLabel() {
+  const lbl = $('bDownloadLbl'), n = state.images.length;
+  if (lbl) lbl.textContent = n > 1 ? `Download ${n} images` : n === 1 ? 'Download image' : 'Download images';
 }
 function renderThumbBadgesOnly() {
   [...$('thumbsIn').children].forEach((el, i) => {
@@ -1022,14 +1024,14 @@ function renderStatus() {
   const img = cur(); const parts = [];
   if (img) {
     if (img.note) parts.push(`<div class="alert i">${esc(img.note)}</div>`);
-    if (img.burned) parts.push(`<div class="alert w">This DICOM says it has patient details burned into the pixels. Check the image carefully.</div>`);
-    if (img.ocr === 'running' || img.ocr === 'queued') parts.push(`<div class="alert i">Scanning for text${img.ocr === 'running' ? ' (' + Math.round(img.progress * 100) + '%)' : ''}… boxes appear as they're found, and you can keep editing.</div>`);
+    if (img.burned) parts.push(`<div class="alert w">This DICOM reports burned-in patient details. Check it carefully.</div>`);
+    if (img.ocr === 'running' || img.ocr === 'queued') parts.push(`<div class="alert i">Finding text${img.ocr === 'running' ? ' ' + Math.round(img.progress * 100) + '%' : ''}. You can keep editing.</div>`);
     if (img.ocrMsg) parts.push(`<div class="alert ${img.ocr === 'failed' ? 'b' : 'w'}">${esc(img.ocrMsg)}</div>`);
     if (img.ocr === 'done') {
       const a = assess(img), nOcr = img.dets.filter(d => d.src === 'ocr').length, nH = img.dets.length - nOcr;
-      if (a.uncovered) parts.push(`<div class="alert b">${a.uncovered} text area${a.uncovered>1?'s':''} found by the text finder ${a.uncovered>1?'are':'is'} still visible. Tick ${a.uncovered>1?'them':'it'} again or cover with a box, unless you're sure it's safe.</div>`);
-      else if (a.outside) parts.push(`<div class="alert w">Text found outside the bands (${a.outside} area${a.outside>1?'s':''}). Black boxes were added automatically. Check they cover everything.</div>`);
-      else parts.push(`<div class="alert i">Text finder: ${nOcr} text area${nOcr===1?'':'s'}${nH ? ` + ${nH} text-like mark${nH===1?'':'s'}` : ''}, all covered. Still check by eye.</div>`);
+      if (a.uncovered) parts.push(`<div class="alert b">${a.uncovered} found text area${a.uncovered>1?'s':''} still visible. Cover ${a.uncovered>1?'them':'it'} or draw a box.</div>`);
+      else if (a.outside) parts.push(`<div class="alert w">${a.outside} text area${a.outside>1?'s':''} found outside the bands and boxed. Check they cover everything.</div>`);
+      else parts.push(`<div class="alert i">${nOcr} text area${nOcr===1?'':'s'}${nH ? ` and ${nH} text-like mark${nH===1?'':'s'}` : ''} covered. Still check by eye.</div>`);
     }
   }
   $('status').innerHTML = loadErrors + parts.join('');
@@ -1041,23 +1043,22 @@ function refreshAll() {
   $('bDownload').disabled = !state.images.length || !!downloadBusy; $('bRemove').disabled = !img;
   const L = img ? layoutOf(img) : {bands: settings.bands, crop: null};
   $('ownLayout').checked = !!(img && img.own); $('ownLayout').disabled = !img;
-  $('layoutHint').textContent = img && img.own ? '(on)' : '';
   $('bClearCrop').hidden = !L.crop; $('bUndo').disabled = !img || !(L.boxes && L.boxes.length);
   for (const k of ['top','bottom','left','right']) { const id = 'b' + k[0].toUpperCase() + k.slice(1); $(id).value = L.bands[k]; $('v' + id.slice(1)).textContent = L.bands[k] + '%'; }
   const s = $('sugsIn'); s.innerHTML = '';
   if (img) for (const d of img.dets) {
     const row = document.createElement('label'); row.className = 'sug';
-    row.innerHTML = `<input type="checkbox" ${d.on ? 'checked' : ''}><span class="dot ${d.src}"></span><span class="t">${esc(d.text)}</span><span class="hint">${d.conf != null ? d.conf + '%' : ''}</span>`;
+    row.innerHTML = `<span class="dot ${d.src}"></span><span class="t">${esc(d.text)}</span><span class="hint">${d.conf != null ? d.conf + '%' : ''}</span><input type="checkbox" class="switch" aria-label="Cover ${esc(d.text)}" ${d.on ? 'checked' : ''}>`;
     row.querySelector('input').onchange = ev => { const done = tapStart('toggle-suggestion-list', ev); d.on = ev.target.checked; refreshAll(); done(); };
     s.appendChild(row);
   }
   $('sugs').classList.toggle('empty', !img || !img.dets.length);
-  $('foundCount').textContent = img && img.dets.length ? `(${img.dets.filter(d => d.on).length} of ${img.dets.length} covered)` : '';
+  $('foundCount').textContent = img && img.dets.length ? `${img.dets.filter(d => d.on).length} of ${img.dets.length} covered` : '';
   renderStatus(); renderThumbBadgesOnly(); draw();
 }
 
 // ---------- wiring ----------
-function setMode(m) { state.mode = m; $('mBox').classList.toggle('on', m === 'box'); $('mCrop').classList.toggle('on', m === 'crop'); }
+function setMode(m) { state.mode = m; $('mBox').classList.toggle('on', m === 'box'); $('mCrop').classList.toggle('on', m === 'crop'); $('mBox').setAttribute('aria-pressed', m === 'box'); $('mCrop').setAttribute('aria-pressed', m === 'crop'); }
 function setPreviewBtn() { const b = $('bPreview'); b.toggleAttribute('data-alt', state.preview); b.setAttribute('aria-pressed', state.preview); }
 const bandsChanged = img => { if (!img || !img.own) saveSettings(); };
 for (const k of ['top','bottom','left','right']) {
@@ -1078,7 +1079,9 @@ $('bOcrAll').onclick = () => queueOcr(state.images.slice());
 $('bRemove').onclick = () => { if (state.sel < 0) return; state.images.splice(state.sel, 1); state.sel = Math.min(state.sel, state.images.length - 1); if (!state.images.length) { document.body.classList.remove('has-images'); loadErrors = ''; } renderThumbs(); refreshAll(); };
 const bindCheck = (id, obj, key) => { $(id).checked = !!obj[key]; $(id).onchange = e => { obj[key] = e.target.checked; saveSettings(); }; };
 bindCheck('ocrAuto', settings.ocr, 'auto'); bindCheck('ocrThorough', settings.ocr, 'thorough'); bindCheck('heurOn', settings.ocr, 'heur');
-$('ocrSens').value = settings.ocr.sens; $('ocrSens').onchange = e => { settings.ocr.sens = e.target.value; saveSettings(); };
+const sensBtns = [...$('ocrSens').querySelectorAll('button')];
+const showSens = () => sensBtns.forEach(b => { const on = b.dataset.v === settings.ocr.sens; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+showSens(); sensBtns.forEach(b => b.onclick = () => { settings.ocr.sens = b.dataset.v; saveSettings(); showSens(); });
 const wmChanged = () => { saveSettings(); if (state.preview) draw(); };
 $('wmOn').checked = settings.wm.on; $('wmOn').onchange = e => { settings.wm.on = e.target.checked; wmChanged(); };
 $('wmText').value = settings.wm.text; $('wmText').oninput = e => { settings.wm.text = e.target.value; if (e.target.value) { settings.wm.on = true; $('wmOn').checked = true; } wmChanged(); };
@@ -1087,7 +1090,7 @@ $('wmSize').value = settings.wm.size; $('vWmSize').textContent = settings.wm.siz
 $('wmOpacity').value = settings.wm.opacity; $('vWmOp').textContent = settings.wm.opacity + '%'; $('wmOpacity').oninput = e => { settings.wm.opacity = parseFloat(e.target.value); $('vWmOp').textContent = settings.wm.opacity + '%'; wmChanged(); };
 
 const drop = $('drop'), fileIn = $('file');
-drop.onclick = () => fileIn.click(); $('bAdd').onclick = () => fileIn.click();
+drop.onclick = () => fileIn.click(); $('bAdd').onclick = () => fileIn.click(); $('bStart').onclick = () => fileIn.click();
 drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } };
 fileIn.onchange = e => { addFiles(fileIn.files, e); fileIn.value = ''; };
 ['dragenter','dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); drop.classList.add('drag'); }));
@@ -1103,7 +1106,7 @@ function restoreDownloadBtn() {
   if (!btn) return;
   btn.disabled = !state.images.length;
   btn.removeAttribute('data-alt'); btn.classList.remove('okpulse');
-  if (lbl) lbl.textContent = 'Download images';
+  setDownloadLabel();
 }
 function triggerDownloads(files) {
   // Stagger <a download> clicks so the browser accepts more than one file. No zip.
@@ -1163,7 +1166,7 @@ async function downloadAll(e) {
     resetApp();
   } catch (err) {
     console.error(err);
-    loadErrors = `<div class="alert b load">Couldn't prepare the images (${esc(err && err.message || err)}). Try again.</div>`;
+    loadErrors = `<div class="alert b load">Couldn't prepare the images: ${esc(err && err.message || err)}. Try again.</div>`;
     renderStatus(); restoreDownloadBtn();
   }
 }
@@ -1177,7 +1180,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; view.classList.toggle('pan', panMode); } });
 
-if (location.protocol === 'file:') loadErrors = '<div class="alert b load">Opened as a local file: the text finder needs the page to be served (for example GitHub Pages, or <code>python3 -m http.server</code>). Everything else works.</div>';
+if (location.protocol === 'file:') loadErrors = '<div class="alert b load">Opened as a local file. The text finder needs a served page, such as GitHub Pages or <code>python3 -m http.server</code>. Everything else works.</div>';
 setPreviewBtn(); refreshAll();
 window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, resetApp, downloadAll, perf, flags: {get pixelWorker() { return !pwBroken; }}};
 })();
