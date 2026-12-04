@@ -64,24 +64,25 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;background:var(--black);color:var(--white);font-family:var(--font);font-size:var(--fs-body);font-weight:var(--weight-regular);line-height:1.5;font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
-body{--page:1120px;padding-bottom:calc(var(--dock-h) + env(safe-area-inset-bottom))}
+body{--page:1120px}
 body:not(.has-images){--page:640px}
+body.has-images{padding-bottom:calc(var(--dock-h) + env(safe-area-inset-bottom))}
 #app{transition:transform .4s var(--ease),opacity .4s var(--ease)}
 p,ul,ol,h1,h3{margin:0;padding:0}
 
 /* ---------- layout ---------- */
 header{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);max-width:var(--page);margin:0 auto;padding:var(--s2) var(--side);min-height:var(--s8)}
 .wordmark{font-size:var(--fs-body);font-weight:var(--weight-medium)}
-.lock{display:inline-flex;align-items:center;gap:var(--s1);color:var(--mut);font-size:var(--fs-sm)}
+.lock{display:inline-flex;align-items:center;justify-content:center;min-width:var(--ctl);min-height:var(--ctl);font-size:24px;line-height:1;font-style:normal;font-weight:400;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-variant-emoji:emoji}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4);max-width:var(--page);margin:0 auto;padding:var(--s2) var(--side) var(--s6)}
 @media (min-width:900px){body.has-images .wrap{grid-template-columns:minmax(0,1fr) 360px}}
 .titleblock,footer{grid-column:1/-1}
 h1{font-size:var(--fs-title);font-weight:var(--weight-bold);line-height:1.1;letter-spacing:-.03em;text-align:left}
-.sub{margin-top:var(--s1);color:var(--mut);font-size:var(--fs-body)}
+.sub{margin-top:var(--s1);color:var(--mut);font-size:var(--fs-body);font-style:italic}
 body.has-images .sub{display:none}
 main{display:flex;flex-direction:column;gap:var(--s3);min-width:0}
 aside{display:flex;flex-direction:column;gap:var(--s2);align-self:start;min-width:0}
-body:not(.has-images) aside,body:not(.has-images) .toolbar,body:not(.has-images) .stage,body:not(.has-images) #status,body:not(.has-images) .rowhead{display:none}
+body:not(.has-images) aside,body:not(.has-images) .toolbar,body:not(.has-images) .stage,body:not(.has-images) #status,body:not(.has-images) .rowhead,body:not(.has-images) footer,body:not(.has-images) #dock{display:none}
 body.has-images #drop{display:none}
 .group{display:flex;flex-direction:column;gap:var(--s1)}
 .rowhead{display:flex;align-items:center;justify-content:space-between;gap:var(--s2)}
@@ -102,10 +103,9 @@ button:disabled{cursor:not-allowed;color:var(--mut);border-color:var(--mut);back
 @media (min-width:900px){body.has-images .dock-in{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:var(--s4);padding-inline:var(--side)}}
 
 /* ---------- empty state ---------- */
-#drop{display:flex;flex-direction:column;justify-content:center;gap:var(--s1);min-height:160px;padding:var(--s3);border:var(--bw) solid var(--white);border-radius:var(--r-frame);background:transparent;cursor:pointer}
+#drop{display:flex;align-items:center;justify-content:center;min-height:120px;padding:var(--s2);border:var(--bw) solid var(--white);border-radius:var(--r-frame);background:transparent;cursor:pointer}
 #drop.drag{border-color:var(--accent);background:var(--card)}
-.drop-title{font-size:var(--fs-lead);font-weight:var(--weight-bold);letter-spacing:-.01em}
-.fmts{color:var(--mut);font-size:var(--fs-sm)}
+.drop-emoji{font-size:80px;line-height:1;font-style:normal;font-weight:400;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-variant-emoji:emoji;pointer-events:none;user-select:none}
 
 /* ---------- thumbnails ---------- */
 .rb{overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
@@ -270,7 +270,7 @@ input[type=range]::-moz-range-thumb{width:var(--s4);height:var(--s4);border-radi
 <div id="app">
 <header>
   <span class="wordmark">Scan Anonymiser</span>
-  <span class="lock" title="Images are processed in this browser only. The page's security policy blocks any connection outside this site."><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> On-device only</span>
+  <span class="lock" role="img" aria-label="On-device only. Images are processed in this browser only. The page's security policy blocks any connection outside this site." title="On-device only. Images are processed in this browser only. The page's security policy blocks any connection outside this site.">🔒</span>
 </header>
 
 <div class="wrap">
@@ -280,9 +280,8 @@ input[type=range]::-moz-range-thumb{width:var(--s4);height:var(--s4);border-radi
 </div>
 
 <main>
-  <div id="drop" class="reveal" tabindex="0" role="button" aria-label="Add scan images">
-    <div class="drop-title">Drop scans here</div>
-    <div class="fmts">JPG, PNG, WebP, HEIC, DICOM</div>
+  <div id="drop" class="reveal" tabindex="0" role="button" aria-label="Add scan images (JPG, PNG, WebP, HEIC, DICOM)">
+    <span class="drop-emoji" aria-hidden="true">📷</span>
     <input id="file" type="file" multiple accept="image/*,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
   </div>
   <div class="group">
@@ -378,7 +377,6 @@ input[type=range]::-moz-range-thumb{width:var(--s4);height:var(--s4);border-radi
 
 <div id="dock">
   <div class="dock-in">
-    <button id="bStart" class="pri">Add scans</button>
     <button id="bDownload" class="pri" disabled hidden>
       <span class="swap">
         <span class="a"><span id="bDownloadLbl">Download images</span></span>
@@ -1001,8 +999,8 @@ function renderThumbs() {
 }
 function renderChrome() {
   const n = state.images.length, pend = state.pending.length;
-  dock.hidden = false;
-  $('bStart').hidden = n > 0; $('bDownload').hidden = !n;
+  dock.hidden = !n;
+  $('bDownload').hidden = !n;
   $('bDownload').disabled = !n || !!downloadBusy;
   $('title').textContent = n ? 'Review images' : 'Hide patient details';
   $('imgCount').textContent = n ? `${n} ${n === 1 ? 'image' : 'images'}` : '';
@@ -1090,7 +1088,7 @@ $('wmSize').value = settings.wm.size; $('vWmSize').textContent = settings.wm.siz
 $('wmOpacity').value = settings.wm.opacity; $('vWmOp').textContent = settings.wm.opacity + '%'; $('wmOpacity').oninput = e => { settings.wm.opacity = parseFloat(e.target.value); $('vWmOp').textContent = settings.wm.opacity + '%'; wmChanged(); };
 
 const drop = $('drop'), fileIn = $('file');
-drop.onclick = () => fileIn.click(); $('bAdd').onclick = () => fileIn.click(); $('bStart').onclick = () => fileIn.click();
+drop.onclick = () => fileIn.click(); $('bAdd').onclick = () => fileIn.click();
 drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } };
 fileIn.onchange = e => { addFiles(fileIn.files, e); fileIn.value = ''; };
 ['dragenter','dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); drop.classList.add('drag'); }));
