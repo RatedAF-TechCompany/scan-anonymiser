@@ -167,7 +167,7 @@ details.card>summary{cursor:pointer;list-style:none;display:flex;align-items:cen
 details.card>summary::-webkit-details-marker{display:none}
 details.card>summary::after{content:"";width:var(--s1);height:var(--s1);margin:0 var(--s0) 0 var(--s1);border-right:var(--bw-ctl) solid var(--white);border-bottom:var(--bw-ctl) solid var(--white);transform:rotate(45deg);flex:none}
 details.card[open]>summary::after{transform:rotate(-135deg)}
-summary .count{margin-left:auto;color:var(--mut);font-size:var(--fs-sm);font-weight:var(--weight-regular)}
+summary .count{flex:1 1 auto;text-align:right;color:var(--mut);font-size:var(--fs-sm);font-weight:var(--weight-regular)}
 details.card .inner{display:flex;flex-direction:column;gap:var(--s1);padding:0 var(--s2) var(--s2)}
 .sec{margin-top:var(--s2)}
 .sec:first-child{margin-top:0}
@@ -209,6 +209,13 @@ input[type=range]::-moz-range-thumb{width:var(--s4);height:var(--s4);border-radi
 .notes{list-style:none;display:grid;gap:var(--s2);color:var(--mut);font-size:var(--fs-sm)}
 .notes b{color:var(--white);font-weight:var(--weight-medium)}
 .notes code{font-family:var(--font-mono)}
+
+/* ---------- v6: video player row (under the stage, only for videos) ---------- */
+.player{display:grid;grid-template-columns:var(--ctl) minmax(0,1fr) auto;gap:var(--s2);align-items:center}
+.player button{width:var(--ctl);padding:0}
+#tcode{color:var(--mut);font-size:var(--fs-sm);white-space:nowrap}
+.vsrc{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1}
+body:not(.has-images) .player{display:none}
 
 /* =====================================================================
    Nested radius. For an element with outer radius Rc, whose edge sits
@@ -274,6 +281,8 @@ input[type=range]::-moz-range-thumb{width:var(--s4);height:var(--s4);border-radi
   <symbol id="i-box" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2"/></symbol>
   <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3M6.5 8.5L12 3l5.5 5.5M4 15v6h16v-6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15L19 12z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
 </svg>
 
@@ -290,9 +299,9 @@ input[type=range]::-moz-range-thumb{width:var(--s4);height:var(--s4);border-radi
 </div>
 
 <main>
-  <div id="drop" class="reveal" tabindex="0" role="button" aria-label="Add scan images (JPG, PNG, WebP, HEIC, DICOM)" aria-describedby="sub" title="Add scan images (JPG, PNG, WebP, HEIC, DICOM)">
+  <div id="drop" class="reveal" tabindex="0" role="button" aria-label="Add scans: images (JPG, PNG, WebP, HEIC), videos (MP4, MOV, WebM) or DICOM, including cine loops" aria-describedby="sub" title="Add scans: images, videos (MP4, MOV, WebM) or DICOM">
     <svg class="ic up" aria-hidden="true" focusable="false"><use href="#i-upload"/></svg>
-    <input id="file" type="file" multiple accept="image/*,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
+    <input id="file" type="file" multiple accept="image/*,video/*,.mp4,.m4v,.mov,.webm,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
   </div>
   <div class="group">
     <div class="rowhead"><span class="label" id="imgCount"></span><button id="bAdd">Add more</button></div>
@@ -321,6 +330,13 @@ input[type=range]::-moz-range-thumb{width:var(--s4);height:var(--s4);border-radi
       <button id="bZoomIn" aria-label="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button>
     </div>
     <div class="chip" id="chip" role="status"><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg><span id="chipText"></span></div>
+  </div>
+  <div class="player" id="player" hidden>
+    <button id="bPlay" aria-label="Play" aria-pressed="false" title="Play the clip with its black boxes">
+      <span class="swap"><span class="a"><svg class="ic"><use href="#i-play"/></svg></span><span class="b"><svg class="ic"><use href="#i-pause"/></svg></span></span>
+    </button>
+    <input type="range" id="scrub" min="0" max="1000" step="1" value="0" aria-label="Position in the video">
+    <span class="num" id="tcode">0:00 / 0:00</span>
   </div>
   <div id="status" aria-live="polite"></div>
 </main>
@@ -399,6 +415,7 @@ input[type=range]::-moz-range-thumb{width:var(--s4);height:var(--s4);border-radi
 <script src="vendor/dicomParser.min.js"></script>
 <script src="vendor/tesseract.min.js"></script>
 <script src="pixel-core.js"></script>
+<script src="classifier.js"></script>
 <script>
 'use strict';
 (() => {
@@ -437,7 +454,10 @@ let uid = 0;
 const cur = () => state.images[state.sel];
 const layoutOf = img => img.own ? img.own : { bands: settings.bands, boxes: state.global.boxes, crop: state.global.crop, _global: true };
 const randHex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2,'0')).join('').slice(0, n*2);
-const newName = () => `scan-${randHex(3)}.jpg`;
+const newName = (ext = 'jpg') => `scan-${randHex(3)}.${ext}`;
+const isVid = img => !!(img && img.kind === 'VIDEO');
+const fmtT = s => { s = Math.max(0, Math.floor((s || 0) + 1e-6)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 // ---------- geometry (all normalised 0..1) ----------
@@ -463,7 +483,7 @@ function isCovered(img, r, rects) {
 function assess(img) {
   const L = layoutOf(img), fixed = [...bandRects(L.bands), ...L.boxes], all = maskRects(img);
   let outside = 0, uncovered = 0;
-  for (const d of img.dets) { if (!isCovered(img, d.raw, fixed)) outside++; if (!isCovered(img, d.raw, all)) uncovered++; }
+  for (const d of img.dets) { if (d.keep) continue; if (!isCovered(img, d.raw, fixed)) outside++; if (!isCovered(img, d.raw, all)) uncovered++; }
   return {outside, uncovered};
 }
 
@@ -474,6 +494,7 @@ async function decodeFile(file) {
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   const isHeic = /heic|heif/.test(file.type) || ext === 'heic' || ext === 'heif' || isHeicMagic(head);
   if (isDicm || ext === 'dcm' || ext === 'dicom' || file.type === 'application/dicom') return decodeDicom(new Uint8Array(await file.arrayBuffer()), isDicm);
+  if (/^video\//.test(file.type) || /^(mp4|m4v|mov|qt|webm|mkv|3gp)$/.test(ext)) return decodeVideo(file, ext);
   if (isHeic) {
     try { return {canvas: bitmapToCanvas(await createImageBitmap(file, {imageOrientation:'from-image'})), kind:'HEIC'}; } catch { /* use heic2any */ }
     await loadScript('vendor/heic2any.min.js');
@@ -481,7 +502,43 @@ async function decodeFile(file) {
     return {canvas: bitmapToCanvas(await createImageBitmap(out)), kind:'HEIC'};
   }
   try { return {canvas: bitmapToCanvas(await createImageBitmap(file, {imageOrientation:'from-image'})), kind: (file.type.split('/')[1]||ext||'image').toUpperCase()}; }
-  catch (e) { throw new Error("This file isn't an image this browser can open. Use JPG, PNG, WebP, HEIC or DICOM."); }
+  catch (e) { throw new Error("This file isn't an image or video this browser can open. Use JPG, PNG, WebP, HEIC, MP4, MOV, WebM or DICOM."); }
+}
+// ---------- v6: video files (decoded by the browser, never uploaded) ----------
+const VIDEO_MAX_S = 120;
+function once(el, ok, ms) {
+  return new Promise((res, rej) => {
+    let t = 0; const a = () => done(res), b = () => done(rej, new Error('The video could not be read.'));
+    function done(f, v) { clearTimeout(t); el.removeEventListener(ok, a); el.removeEventListener('error', b); f(v); }
+    el.addEventListener(ok, a); el.addEventListener('error', b); if (ms) t = setTimeout(() => done(rej, new Error('The video took too long to respond.')), ms);
+  });
+}
+function makeVideoEl(url) {
+  const v = document.createElement('video');
+  v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('muted', '');
+  v.preload = 'auto'; v.className = 'vsrc'; v.setAttribute('aria-hidden', 'true'); v.tabIndex = -1; v.disablePictureInPicture = true;
+  v.src = url; document.body.appendChild(v); return v;
+}
+async function seekVideo(v, t) {
+  t = Math.max(0, Math.min(t, (v.duration || 0) - 0.001));
+  if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2) return;
+  const p = once(v, 'seeked', 10000); v.currentTime = t; await p;
+}
+async function decodeVideo(file, ext) {
+  const url = URL.createObjectURL(file), v = makeVideoEl(url);
+  const fail = msg => { v.remove(); URL.revokeObjectURL(url); return new Error(msg); };
+  try { if (v.readyState < 1) await once(v, 'loadedmetadata', 20000); }
+  catch { throw fail("This browser can't open this video. Use MP4 (H.264), or export the clip again from the phone or the machine."); }
+  let d = v.duration;
+  if (!isFinite(d)) { try { const p = once(v, 'durationchange', 8000); v.currentTime = 1e7; await p; d = v.duration; } catch {} }   // some WebM files only learn their length at the end
+  if (!isFinite(d) || d <= 0) throw fail("This video's length can't be read. Export it again as MP4 and add it once more.");
+  if (d > VIDEO_MAX_S + 0.5) throw fail(`This video is ${fmtT(d)} long. Videos up to ${fmtT(VIDEO_MAX_S)} work: trim it, then add it again.`);
+  if (!v.videoWidth || !v.videoHeight) throw fail('This file has no picture track.');
+  try { await seekVideo(v, 0); } catch {}
+  if (v.readyState < 2) { try { await once(v, 'loadeddata', 10000); } catch { throw fail("This video couldn't be decoded in this browser. Use MP4 (H.264)."); } }
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  return {kind: 'VIDEO', sub: (ext || file.type.split('/')[1] || 'video').toUpperCase(), canvas: c, video: v, url, duration: d,
+    note: `Video ${c.width}×${c.height}, ${fmtT(d)}. Saves as an MP4 of at most 1280×720 with no sound. Boxes cover the whole clip.`};
 }
 function isHeicMagic(h) {
   if (h.length < 12) return false;
@@ -506,45 +563,67 @@ async function decodeDicom(bytes, hasPreamble) {
   const burned = (ds.string('x00280301') || '').trim().toUpperCase();
   const pel = ds.elements.x7fe00010;
   if (!pel || !rows || !cols) throw new Error('This DICOM file has no image in it (it may be a report or structured data).');
-  const info = {kind: 'DICOM', note: `DICOM ${cols}×${rows}${nFrames > 1 ? `, ${nFrames} frames (first frame used)` : ''}, ${TS_NAMES[ts] || ts}. No DICOM tags are carried into the output.`, burned: burned === 'YES'};
-  if (ts === '1.2.840.10008.1.2.4.50') {
-    const bm = await createImageBitmap(new Blob([encFrame(ds, pel, nFrames)], {type:'image/jpeg'}));
-    return {...info, canvas: bitmapToCanvas(bm)};
+  const isJpeg = ts === '1.2.840.10008.1.2.4.50', isRle = ts === '1.2.840.10008.1.2.5', bps = bits / 8, n = rows * cols;
+  if (!isJpeg) {
+    if (bits !== 8 && bits !== 16) throw new Error(`This DICOM uses ${bits}-bit pixels, which this tool can't decode yet. Export as JPEG from the machine instead.`);
+    if (!UNCOMPRESSED.includes(ts) && !isRle) throw new Error(`This DICOM is compressed as "${TS_NAMES[ts] || ts}", which a browser can't decode. On the machine or PACS, export it as JPEG (or as uncompressed DICOM) and load that instead.`);
   }
-  let samples; const bps = bits / 8;
-  if (bits !== 8 && bits !== 16) throw new Error(`This DICOM uses ${bits}-bit pixels, which this tool can't decode yet. Export as JPEG from the machine instead.`);
-  if (UNCOMPRESSED.includes(ts)) {
-    const fs = rows * cols * spp * bps;
-    if (pel.dataOffset + fs > bytes.length) throw new Error('The DICOM pixel data is shorter than expected (file may be truncated).');
-    samples = toSamples(bytes.subarray(pel.dataOffset, pel.dataOffset + fs), bps, signed, ts !== '1.2.840.10008.1.2.2');
-  } else if (ts === '1.2.840.10008.1.2.5') {
-    samples = rleDecode(encFrame(ds, pel, nFrames), rows*cols, spp, bps, signed);
-    if (spp === 3) samples = planarToInterleaved(samples, rows*cols);
-  } else throw new Error(`This DICOM is compressed as "${TS_NAMES[ts] || ts}", which a browser can't decode. On the machine or PACS, export it as JPEG (or as uncompressed DICOM) and load that instead.`);
-  const c = document.createElement('canvas'); c.width = cols; c.height = rows;
-  const ctx = c.getContext('2d'), id = ctx.createImageData(cols, rows), out = id.data, n = rows * cols;
-  if (spp === 1) {
-    if (!pi.startsWith('MONOCHROME')) throw new Error(`DICOM colour type "${pi}" isn't supported yet. Export as JPEG instead.`);
-    const slope = parseFloat(ds.string('x00281053') || '1') || 1, inter = parseFloat(ds.string('x00281052') || '0') || 0;
-    let wc = parseFloat((ds.string('x00281050') || '').split('\\')[0]), ww = parseFloat((ds.string('x00281051') || '').split('\\')[0]);
-    const vals = new Float32Array(n); for (let i = 0; i < n; i++) vals[i] = samples[i] * slope + inter;
-    if (!(ww > 0) || isNaN(wc)) { const s = Float32Array.from(vals.filter((_, i) => i % 7 === 0)).sort(); const lo = s[Math.floor(s.length*0.005)], hi = s[Math.floor(s.length*0.995)]; wc = (lo + hi) / 2; ww = Math.max(1, hi - lo); }
-    const lo = wc - 0.5 - (ww - 1) / 2, rng = Math.max(1, ww - 1), inv = pi === 'MONOCHROME1';
-    for (let i = 0; i < n; i++) { let v = (vals[i] - lo) / rng * 255; v = v < 0 ? 0 : v > 255 ? 255 : v; if (inv) v = 255 - v; out[i*4] = out[i*4+1] = out[i*4+2] = v; out[i*4+3] = 255; }
-  } else if (spp === 3) {
-    if (bps !== 1) throw new Error('16-bit colour DICOM is not supported yet. Export as JPEG instead.');
-    if (!/^(RGB|YBR_FULL)$/.test(pi)) throw new Error(`DICOM colour type "${pi}" isn't supported yet. Export as JPEG instead.`);
-    const s = planar === 1 && ts !== '1.2.840.10008.1.2.5' ? planarToInterleaved(samples, n) : samples;
-    for (let i = 0; i < n; i++) { let r = s[i*3], g = s[i*3+1], b = s[i*3+2]; if (pi === 'YBR_FULL') { const y = r, cb = g - 128, cr = b - 128; r = y + 1.402*cr; g = y - 0.344136*cb - 0.714136*cr; b = y + 1.772*cb; } out[i*4] = r; out[i*4+1] = g; out[i*4+2] = b; out[i*4+3] = 255; }
-  } else throw new Error(`DICOM with ${spp} samples per pixel isn't supported.`);
-  ctx.putImageData(id, 0, 0);
-  return {...info, canvas: c};
-}
-function encFrame(ds, pel, nFrames) {
-  if (!pel.encapsulatedPixelData) throw new Error('DICOM pixel data is not encapsulated as expected.');
-  if (pel.basicOffsetTable && pel.basicOffsetTable.length) return dicomParser.readEncapsulatedImageFrame(ds, pel, 0);
-  if (nFrames === 1) return dicomParser.readEncapsulatedPixelDataFromFragments(ds, pel, 0, pel.fragments.length);
-  return dicomParser.readEncapsulatedImageFrame(ds, pel, 0, dicomParser.createJPEGBasicOffsetTable(ds, pel));
+  let bot = null, win = null;
+  const frameBytes = i => {
+    if (!pel.encapsulatedPixelData) throw new Error('DICOM pixel data is not encapsulated as expected.');
+    if (pel.basicOffsetTable && pel.basicOffsetTable.length) return dicomParser.readEncapsulatedImageFrame(ds, pel, i);
+    if (nFrames === 1) return dicomParser.readEncapsulatedPixelDataFromFragments(ds, pel, 0, pel.fragments.length);
+    if (pel.fragments.length === nFrames) return dicomParser.readEncapsulatedPixelDataFromFragments(ds, pel, i, 1);
+    bot ||= dicomParser.createJPEGBasicOffsetTable(ds, pel);
+    return dicomParser.readEncapsulatedImageFrame(ds, pel, i, bot);
+  };
+  const toCanvas = samples => {
+    const c = document.createElement('canvas'); c.width = cols; c.height = rows;
+    const ctx = c.getContext('2d'), id = ctx.createImageData(cols, rows), out = id.data;
+    if (spp === 1) {
+      if (!pi.startsWith('MONOCHROME')) throw new Error(`DICOM colour type "${pi}" isn't supported yet. Export as JPEG instead.`);
+      const slope = parseFloat(ds.string('x00281053') || '1') || 1, inter = parseFloat(ds.string('x00281052') || '0') || 0;
+      const vals = new Float32Array(n); for (let i = 0; i < n; i++) vals[i] = samples[i] * slope + inter;
+      if (!win) {   // window from the first frame, reused so a cine loop doesn't flicker
+        let wc = parseFloat((ds.string('x00281050') || '').split('\\')[0]), ww = parseFloat((ds.string('x00281051') || '').split('\\')[0]);
+        if (!(ww > 0) || isNaN(wc)) { const s = Float32Array.from(vals.filter((_, i) => i % 7 === 0)).sort(); const lo = s[Math.floor(s.length*0.005)], hi = s[Math.floor(s.length*0.995)]; wc = (lo + hi) / 2; ww = Math.max(1, hi - lo); }
+        win = {wc, ww};
+      }
+      const lo = win.wc - 0.5 - (win.ww - 1) / 2, rng = Math.max(1, win.ww - 1), inv = pi === 'MONOCHROME1';
+      for (let i = 0; i < n; i++) { let v = (vals[i] - lo) / rng * 255; v = v < 0 ? 0 : v > 255 ? 255 : v; if (inv) v = 255 - v; out[i*4] = out[i*4+1] = out[i*4+2] = v; out[i*4+3] = 255; }
+    } else if (spp === 3) {
+      if (bps !== 1) throw new Error('16-bit colour DICOM is not supported yet. Export as JPEG instead.');
+      if (!/^(RGB|YBR_FULL)$/.test(pi)) throw new Error(`DICOM colour type "${pi}" isn't supported yet. Export as JPEG instead.`);
+      const s = planar === 1 && !isRle ? planarToInterleaved(samples, n) : samples;
+      for (let i = 0; i < n; i++) { let r = s[i*3], g = s[i*3+1], b = s[i*3+2]; if (pi === 'YBR_FULL') { const y = r, cb = g - 128, cr = b - 128; r = y + 1.402*cr; g = y - 0.344136*cb - 0.714136*cr; b = y + 1.772*cb; } out[i*4] = r; out[i*4+1] = g; out[i*4+2] = b; out[i*4+3] = 255; }
+    } else throw new Error(`DICOM with ${spp} samples per pixel isn't supported.`);
+    ctx.putImageData(id, 0, 0); return c;
+  };
+  async function frame(i) {
+    if (isJpeg) return bitmapToCanvas(await createImageBitmap(new Blob([frameBytes(i)], {type:'image/jpeg'})));
+    let samples;
+    if (UNCOMPRESSED.includes(ts)) {
+      const fs = n * spp * bps, off = pel.dataOffset + i * fs;
+      if (off + fs > bytes.length) throw new Error('The DICOM pixel data is shorter than expected (file may be truncated).');
+      samples = toSamples(bytes.subarray(off, off + fs), bps, signed, ts !== '1.2.840.10008.1.2.2');
+    } else {
+      samples = rleDecode(frameBytes(i), n, spp, bps, signed);
+      if (spp === 3) samples = planarToInterleaved(samples, n);
+    }
+    return toCanvas(samples);
+  }
+  const tsName = TS_NAMES[ts] || ts;
+  if (nFrames > 1) {   // v6: cine loop -> video
+    const ft = parseFloat(ds.string('x00181063') || ''), cr = parseFloat(ds.string('x00180040') || ''), rd = parseFloat(ds.string('x00082144') || '');
+    const ftv = (ds.string('x00181065') || '').split('\\').map(parseFloat).filter(x => x > 0);
+    let fps = ft > 0 ? 1000 / ft : cr > 0 ? cr : rd > 0 ? rd : ftv.length ? 1000 / (ftv.reduce((a, b) => a + b, 0) / ftv.length) : 25;
+    fps = Math.min(120, Math.max(1, fps));
+    const duration = nFrames / fps;
+    if (duration > VIDEO_MAX_S + 0.5) throw new Error(`This cine loop is ${fmtT(duration)} long. Loops up to ${fmtT(VIDEO_MAX_S)} work.`);
+    return {kind: 'VIDEO', sub: 'DICOM', burned: burned === 'YES', canvas: await frame(0), duration, cine: {n: nFrames, fps, frame},
+      note: `DICOM cine ${cols}×${rows}, ${nFrames} frames at ${Math.round(fps * 10) / 10} fps (${fmtT(duration)}), ${tsName}. No DICOM tags are carried into the output. Saves as an MP4 of at most 1280×720.`};
+  }
+  return {kind: 'DICOM', note: `DICOM ${cols}×${rows}, ${tsName}. No DICOM tags are carried into the output.`, burned: burned === 'YES', canvas: await frame(0)};
 }
 function toSamples(raw, bps, signed, little) {
   if (bps === 1) return raw;
@@ -636,6 +715,13 @@ async function addFiles(files, ev) {
       const d = await decodeFile(f);
       const img = {id: ++uid, label: f.name, canvas: d.canvas, w: d.canvas.width, h: d.canvas.height, kind: d.kind, note: d.note || '', burned: !!d.burned,
         own: null, dets: [], ocr: 'idle', ocrMsg: '', progress: 0, outName: newName(), _cone: null};
+      if (d.kind === 'VIDEO') {   // videos keep their own layout: no header band, so readouts in the header stay; the text finder boxes names and dates
+        Object.assign(img, {sub: d.sub, video: d.video || null, url: d.url || null, cine: d.cine || null, duration: d.duration, t: 0, outName: newName('mp4'),
+          own: {bands: {top: 0, bottom: 0, left: 0, right: 0}, boxes: [], crop: null}});
+        const ps = Math.min(1, 320 / Math.max(img.w, img.h)), pc = document.createElement('canvas'); pc.width = Math.max(1, Math.round(img.w * ps)); pc.height = Math.max(1, Math.round(img.h * ps));
+        pc.getContext('2d').drawImage(d.canvas, 0, 0, pc.width, pc.height); img.poster = pc;
+        img.canvas = document.createElement('canvas'); img.canvas.width = img.w; img.canvas.height = img.h; img.canvas.getContext('2d').drawImage(d.canvas, 0, 0);
+      }
       state.pending = state.pending.filter(p => p !== ph[i]);
       const first = state.images.length === 0;
       state.images.push(img);
@@ -663,7 +749,7 @@ function getWorker() {
   return workerP ||= (async () => {
     const w = await Tesseract.createWorker('eng', 1, {
       workerPath: BASE + 'worker.min.js', corePath: BASE + 'tesseract-core', langPath: BASE + 'lang', gzip: true,
-      logger: m => { if (m.status === 'recognizing text' && ocrCtx) { ocrCtx.img.progress = 0.12 + 0.88 * (ocrCtx.k + m.progress) / ocrCtx.n; updateProgress(ocrCtx.img); } }
+      logger: m => { if (m.status === 'recognizing text' && ocrCtx) { const c = ocrCtx; c.img.progress = c.base + c.span * (c.k + m.progress) / c.n; updateProgress(c.img); } }
     });
     await w.setParameters({ tessedit_pageseg_mode: '11', user_defined_dpi: '300' });
     return w;
@@ -683,7 +769,7 @@ async function pumpOcr() {
     const k = ocrQueue.indexOf(cur()), img = k >= 0 ? ocrQueue.splice(k, 1)[0] : ocrQueue.shift();   // the image you're looking at goes first
     if (!state.images.includes(img)) continue;
     img.ocr = 'running'; img.ocrMsg = ''; live(img);
-    try { await findText(img); img.ocr = 'done'; } catch (e) { console.error(e); img.ocr = 'failed'; img.ocrMsg = String(e && e.message || e); }
+    try { await (isVid(img) ? findTextVideo(img) : findText(img)); img.ocr = 'done'; } catch (e) { console.error(e); img.ocr = 'failed'; img.ocrMsg = String(e && e.message || e); }
     img.progress = 1; ocrCtx = null; live(img);
     const rec = perf.drops[perf.drops.length - 1]; if (rec) rec.ocrDoneMs = since(rec.t0);
   }
@@ -692,9 +778,57 @@ async function pumpOcr() {
 function live(img) { if (img === cur()) refreshAll(); else renderThumbBadgesOnly(); }
 function updateProgress(img) { const i = state.images.indexOf(img), el = $('thumbsIn').children[i]; if (el) { const p = el.querySelector('.tp'); if (p) p.style.width = Math.round(img.progress * 100) + '%'; } }
 
+function ocrPasses() {
+  const p = settings.ocr.thorough ? [['bright', 150], ['grey']] : [['bright', 150]];
+  if (settings.ocr.sens === 'high') p.push(['bright', 110]);
+  return p;
+}
+function dedupeWords(list) {
+  const out = [];
+  for (const r of list.slice().sort((a, b) => b.conf - a.conf)) if (!out.some(o => overlap(o, r) > 0.5 * Math.min(o.w * o.h, r.w * r.h))) out.push(r);
+  return out;
+}
+// OCR one picture t = {canvas, w, h, _cone}. Confident words go to the classifier; low-confidence reads are kept aside as "weak"
+// and only used when they complete a clear name, date, ID or clinic pattern.
+async function readWords(t, passes, onPass, prog) {
+  const sens = settings.ocr.sens, minConf = sens === 'high' ? 20 : 40, w = await getWorker(), words = [], weak = [];
+  for (let k = 0; k < passes.length; k++) {
+    const [mode, T] = passes[k];
+    ocrCtx = prog ? {...prog, k, n: passes.length} : null;
+    const {src, scale} = await prepForOcr(t, mode, T);
+    const {data} = await w.recognize(src);
+    for (const wd of data.words || []) {
+      const tx = (wd.text || '').trim(), alnum = (tx.match(/[A-Za-z0-9]/g) || []).length;
+      if (!alnum) continue;
+      const b = wd.bbox, bw = (b.x1 - b.x0) / scale, bh = (b.y1 - b.y0) / scale;
+      if (bh > t.h * 0.2 || bw > t.w * 0.9 || bh < 3) continue;
+      const r = {x: b.x0/scale, y: b.y0/scale, w: bw, h: bh, text: tx, conf: Math.round(wd.confidence), src: 'ocr'};
+      if (wd.confidence < minConf || (alnum === 1 && wd.confidence < 75)) { if (wd.confidence >= 25 && alnum >= 3) weak.push(r); continue; }
+      // inside the scan itself, speckle makes fake "words": only keep confident reads there
+      if (inCone(t, r) && (sens === 'high' ? (wd.confidence < 30 || alnum < 3) && wd.confidence < 65 : wd.confidence < 80 || alnum < 2)) { if (wd.confidence >= 30 && alnum >= 3) weak.push(r); continue; }
+      words.push(r);
+    }
+    if (onPass) onPass(k, passes.length, dedupeWords(words), dedupeWords(weak));
+  }
+  ocrCtx = null;
+  return {words: dedupeWords(words), weak: dedupeWords(weak)};
+}
+const WEAK_OK = /^(FACILITY|DATE|ID|TIME)$/, WEAK_WHY = /^(label|after-label|dicom-name|date-label|facility|facility-phrase|pattern|long-number)$/;
+function spansFor(t, words, weak) {
+  const ctx = {W: t.w, H: t.h, inCone: r => inCone(t, r)};
+  const ws = words.map((w, i) => ({...w, _i: i}));
+  const spans = ScanClassifier.classify(ws, ctx).filter(sp => sp.redact || /[A-Za-z0-9]{2}/.test(sp.text));
+  if (weak.length) {   // e.g. 'TEMA POLYCLINIC' printed over the scan grain reads at 40-70% confidence
+    const all = [...ws, ...weak.map((w, i) => ({...w, _i: ws.length + i}))];
+    for (const sp of ScanClassifier.classify(all, ctx)) {
+      const hasWeak = sp.ws.some(w => w._i >= ws.length);
+      if (hasWeak && sp.redact && sp.strong && (WEAK_OK.test(sp.cls) || (sp.cls === 'NAME' && (sp.whys || []).some(y => WEAK_WHY.test(y))))) spans.push({...sp, weakRead: true});
+    }
+  }
+  return spans;
+}
 async function findText(img) {
-  const sens = settings.ocr.sens, minConf = sens === 'high' ? 20 : 40;
-  let found = [], ocrError = null, heurAll = [];
+  let ocrError = null, heurAll = [], spans = [];
   img.progress = 0.03; updateProgress(img);
   try { const a = await analyseImage(img); img._cone = a.cone; heurAll = a.heur; } catch (e) { console.error(e); }
   let heur = settings.ocr.heur ? heurAll : [];
@@ -702,47 +836,115 @@ async function findText(img) {
   img.progress = 0.12; updateProgress(img);
   try {
     if (window.__forceOcrFail) throw new Error('OCR disabled for testing');
-    const w = await getWorker();
-    const passes = settings.ocr.thorough ? [['bright', 150], ['grey']] : [['bright', 150]];
-    if (sens === 'high') passes.push(['bright', 110]);
-    for (let k = 0; k < passes.length; k++) {
-      const [mode, T] = passes[k]; ocrCtx = {img, k, n: passes.length};
-      const {src, scale} = await prepForOcr(img, mode, T);
-      const {data} = await w.recognize(src);
-      for (const wd of data.words || []) {
-        const t = (wd.text || '').trim(), alnum = (t.match(/[A-Za-z0-9]/g) || []).length;
-        if (!alnum || wd.confidence < minConf || (alnum === 1 && wd.confidence < 75)) continue;
-        const b = wd.bbox, bw = (b.x1 - b.x0) / scale, bh = (b.y1 - b.y0) / scale;
-        if (bh > img.h * 0.2 || bw > img.w * 0.9 || bh < 3) continue;
-        // inside the scan itself, speckle makes fake "words": only keep confident reads there
-        if (inCone(img, {x: b.x0/scale, y: b.y0/scale, w: bw, h: bh}) && (sens === 'high' ? (wd.confidence < 30 || alnum < 3) && wd.confidence < 65 : wd.confidence < 80 || alnum < 2)) continue;
-        found.push({x: b.x0/scale, y: b.y0/scale, w: bw, h: bh, text: t, conf: Math.round(wd.confidence), src: 'ocr'});
-      }
-      img.dets = buildDets(img, found, heur); firstBoxes(img);         // boxes appear as each pass finishes
-      img.progress = 0.12 + 0.88 * (k + 1) / passes.length; live(img);
-    }
+    await readWords(img, ocrPasses(), (k, n, words, weak) => {
+      spans = spansFor(img, words, weak); img.dets = buildDets(img, spans, heur); firstBoxes(img);   // boxes appear as each pass finishes
+      img.progress = 0.12 + 0.88 * (k + 1) / n; live(img);
+    }, {img, base: 0.12, span: 0.88});
   } catch (e) { ocrError = e; }
   if (ocrError) {
-    heur = heurAll; img.dets = buildDets(img, found, heur); firstBoxes(img);
+    heur = heurAll; img.dets = buildDets(img, spans, heur); firstBoxes(img);
     img.ocrMsg = 'Text reader could not start (' + (ocrError.message || ocrError) + '). Used the simpler bright-mark detector instead.';
   }
 }
+
+// ---------- v6: text finding in a video ----------
+// Overlays on scan videos barely change, so: read the first frame fully, then sample every 0.5-1 s, and read again
+// when the picture outside the scan sector changes (new text) or every few seconds as a safety net. Boxes found at
+// any moment are merged and cover the whole clip.
+function mergeCone(a, b) { if (!a) return b; if (!b || a.w !== b.w || a.h !== b.h) return a; const m = new Uint8Array(a.mask.length); for (let i = 0; i < m.length; i++) m[i] = a.mask[i] | b.mask[i]; return {...a, mask: m}; }
+const CLS_RANK = ['NAME', 'ID', 'DATE', 'PERSONAL', 'FACILITY', 'TIME', 'TEXT', 'MARK', 'MEAS', 'LABEL'];
+function unionInto(m, s) { const x = Math.min(m.x, s.x), y = Math.min(m.y, s.y); m.w = Math.max(m.x + m.w, s.x + s.w) - x; m.h = Math.max(m.y + m.h, s.y + s.h) - y; m.x = x; m.y = y; }
+function mergeRegions(list, same) {
+  let regs = list.map(s => ({...s, votes: s.votes || 1}));
+  for (let changed = true; changed; ) {
+    changed = false; const out = [];
+    for (const s of regs) {
+      const m = out.find(r => same(r, s) && overlap(r, s) > 0.3 * Math.min(r.w * r.h, s.w * s.h));
+      if (!m) { out.push(s); continue; }
+      unionInto(m, s); m.votes += s.votes; m.strong = m.strong || s.strong; changed = true;
+      if ((s.text || '').length > (m.text || '').length) m.text = s.text;
+      if (CLS_RANK.indexOf(s.cls) >= 0 && CLS_RANK.indexOf(s.cls) < CLS_RANK.indexOf(m.cls)) m.cls = s.cls;
+      m.conf = Math.max(m.conf || 0, s.conf || 0);
+    }
+    regs = out;
+  }
+  return regs;
+}
+function mergeTemporal(samples) {
+  const regs = mergeRegions(samples.flatMap(a => a.spans), (r, s) => r.redact === s.redact);
+  // a weak, zone-default redaction that sits on a readout kept in at least as many frames loses the vote
+  for (const r of regs) if (r.redact && !r.strong) { const k = regs.find(q => !q.redact && overlap(q, r) > 0.5 * r.w * r.h && q.votes >= r.votes); if (k) { r.redact = false; r.cls = k.cls; } }
+  return regs;
+}
+async function findTextVideo(img) {
+  const d = img.duration, step = d <= 20 ? 0.5 : 1, period = Math.max(2, d / 10), cap = 24;
+  const work = {canvas: document.createElement('canvas'), w: img.w, h: img.h, _cone: null};
+  work.canvas.width = img.w; work.canvas.height = img.h;
+  const wx = work.canvas.getContext('2d', {willReadFrequently: true});
+  const SW = 192, SH = Math.max(1, Math.round(img.h * SW / img.w)), sg = document.createElement('canvas'); sg.width = SW; sg.height = SH;
+  const sx = sg.getContext('2d', {willReadFrequently: true});
+  let v = null;
+  if (!img.cine) { v = img.ocrVideo ||= makeVideoEl(img.url); if (v.readyState < 2) { try { await seekVideo(v, 0.001); } catch {} if (v.readyState < 2) await once(v, 'loadeddata', 15000); } }
+  const grab = async t => {
+    if (img.cine) wx.drawImage(await img.cine.frame(Math.min(img.cine.n - 1, Math.floor(t * img.cine.fps + 1e-6))), 0, 0);
+    else { await seekVideo(v, t); wx.drawImage(v, 0, 0, img.w, img.h); }
+  };
+  const sigOf = () => { sx.drawImage(work.canvas, 0, 0, SW, SH); const p = sx.getImageData(0, 0, SW, SH).data, g = new Uint8Array(SW * SH); for (let i = 0; i < g.length; i++) g[i] = Math.max(p[i*4], p[i*4+1], p[i*4+2]); return g; };
+  let outside = null;
+  const changed = (a, b) => {   // share of pixels outside the scan sector whose brightness jumped: text appeared, moved or went away
+    if (!a || !b) return true;
+    const C = work._cone; if (C && !outside) { outside = new Uint8Array(SW * SH); for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) outside[y*SW+x] = C.mask[Math.min(C.h - 1, Math.floor(y * C.h / SH)) * C.w + Math.min(C.w - 1, Math.floor(x * C.w / SW))] ? 0 : 1; }
+    let n = 0, m = 0;
+    for (let i = 0; i < a.length; i++) { if (outside && !outside[i]) continue; m++; if (Math.abs(a[i] - b[i]) > 60) n++; }
+    return m > 0 && n / m > 0.002;
+  };
+  const times = []; for (let t = 0; t < d - 1e-3; t += step) times.push(Math.round(t * 1000) / 1000);
+  if (!times.length) times.push(0);
+  const samples = [], heurAll = []; let prevSig = null, lastOcr = -1e9, nOcr = 0, ocrErr = null;
+  img.progress = 0.02; updateProgress(img);
+  for (let k = 0; k < times.length; k++) {
+    if (!state.images.includes(img)) return;
+    const t = times[k];
+    await grab(t);
+    const sig = sigOf();
+    const why = k === 0 ? 'first' : t - lastOcr >= period - 1e-6 ? 'periodic' : changed(prevSig, sig) ? 'change' : '';
+    if (why && nOcr < cap) {
+      try { const a = await analyseImage(work); work._cone = mergeCone(work._cone, a.cone); outside = null; heurAll.push(...a.heur); } catch (e) { console.error(e); }
+      if (!ocrErr) {
+        try {
+          if (window.__forceOcrFail) throw new Error('OCR disabled for testing');
+          const {words, weak} = await readWords(work, nOcr === 0 ? ocrPasses() : [['bright', 150]], null, {img, base: k / times.length, span: 1 / times.length});
+          samples.push({t, why, spans: spansFor(work, words, weak)});
+        } catch (e) { ocrErr = e; }
+      }
+      nOcr++; lastOcr = t; prevSig = sig; img._cone = work._cone;
+      const heur = mergeRegions(settings.ocr.heur || ocrErr ? heurAll : [], () => true);
+      img.dets = buildDets(img, mergeTemporal(samples), heur); firstBoxes(img);
+    }
+    img.progress = (k + 1) / times.length; live(img);
+  }
+  img.ocrSamples = {sampled: times.length, read: nOcr, at: samples.map(a => [a.t, a.why])};
+  if (ocrErr) img.ocrMsg = 'Text reader could not start (' + (ocrError(ocrErr)) + '). Used the simpler bright-mark detector instead.';
+}
+const ocrError = e => e && e.message || String(e);
 function firstBoxes(img) {
   const rec = perf.drops[perf.drops.length - 1];
   if (rec && rec.firstBoxesMs === undefined && img.dets.length) { rec.firstBoxesMs = -1; afterPaint(() => { rec.firstBoxesMs = since(rec.t0); }); }
 }
-function buildDets(img, foundRaw, heur) {
-  const f = mergeBoxes(foundRaw.map(x => ({...x})));
-  const hh = heur.filter(h => !f.some(o => overlap(pad(o, img), h) > 0.2 * h.w * h.h));
-  const key = r => `${r.src}:${Math.round(r.x / img.w * 500)}:${Math.round(r.y / img.h * 500)}`, off = new Set(img.dets.filter(d => !d.on).map(d => d.key));
-  return [...f, ...hh].map(r => {
-    const p = pad(r, img), k = key(r);
-    return {id: ++uid, key: k, src: r.src, text: r.text, conf: r.conf, on: !off.has(k),
+function buildDets(img, spans, heur) {
+  // a lone redacted word often lost its trailing initial in OCR ('KWAME' of 'KWAME A.'): widen to the right, fail safe
+  const f = spans.map(x => (x.redact && /^(NAME|TEXT)$/.test(x.cls) && !/\s/.test(x.text || '') ? {...x, w: Math.min(img.w - x.x, x.w + x.h * 1.6)} : {...x}));
+  const hh = heur.filter(h => !f.some(o => overlap(pad(o, img), h) > 0.2 * h.w * h.h)).map(h => ({...h, redact: true, cls: 'MARK'}));
+  const key = r => `${r.src}:${Math.round(r.x / img.w * 200)}:${Math.round(r.y / img.h * 200)}`;
+  const user = new Map(img.dets.filter(d => d.user).map(d => [d.key, d.on]));
+  return [...f.map(x => ({...x, src: 'ocr'})), ...hh].map(r => {
+    const p = pad(r, img), k = key(r), keep = !r.redact;
+    return {id: ++uid, key: k, src: r.src, text: r.text, conf: r.conf, cls: r.cls || 'TEXT', keep, user: user.has(k), on: user.has(k) ? user.get(k) : !keep,
       raw: {x: r.x/img.w, y: r.y/img.h, w: r.w/img.w, h: r.h/img.h}, x: p.x/img.w, y: p.y/img.h, w: p.w/img.w, h: p.h/img.h};
   });
 }
 function pad(r, img) {
-  const p = Math.max(4, r.h * 0.35, Math.min(img.w, img.h) * 0.004);
+  const p = isVid(img) ? Math.max(6, r.h * 0.2) : Math.max(4, r.h * 0.35, Math.min(img.w, img.h) * 0.004);   // video: tight 6 px+ pad, boxes already merge over time
   const x = Math.max(0, r.x - p), y = Math.max(0, r.y - p);
   return {x, y, w: Math.min(img.w, r.x + r.w + p) - x, h: Math.min(img.h, r.y + r.h + p) - y};
 }
@@ -848,7 +1050,7 @@ function draw() {
   for (const r of bandRects(L.bands)) { x.strokeStyle = 'rgba(255,255,255,.95)'; x.strokeRect(...R(r)); }
   x.setLineDash([]);
   for (const r of L.boxes) { x.strokeStyle = '#fff'; x.lineWidth = lw; x.strokeRect(...R(r)); }
-  for (const d of img.dets) { x.strokeStyle = '#fff'; x.lineWidth = lw; x.setLineDash(d.on ? [] : [lw * 3, lw * 2]); x.strokeRect(...R(d)); }
+  for (const d of img.dets) { if (d.keep && !d.on) continue; x.strokeStyle = '#fff'; x.lineWidth = lw; x.setLineDash(d.on ? [] : [lw * 3, lw * 2]); x.strokeRect(...R(d)); }   // kept readouts are left clean
   x.setLineDash([]);
   if (L.crop) {
     const [cx, cy, cw, ch] = R(L.crop); x.fillStyle = 'rgba(0,0,0,0.62)';
@@ -931,7 +1133,7 @@ function endPointer(e, cancel) {
   if (!d.moved) {   // tap: toggle a suggestion under the finger (generous 14px hit area)
     const r = view.getBoundingClientRect(), tx = 14 / r.width, ty = 14 / r.height;
     const hit = img.dets.slice().reverse().find(t => inRect(d.a.x, d.a.y, {x: t.x - tx, y: t.y - ty, w: t.w + 2*tx, h: t.h + 2*ty}));
-    if (hit) { hit.on = !hit.on; refreshAll(); } else draw();
+    if (hit) { hit.on = !hit.on; hit.user = true; refreshAll(); } else draw();
     done(); return;
   }
   const r = normRect(d.a, d.b);
@@ -974,13 +1176,14 @@ rubberBand($('thumbs'), $('thumbsIn'), 'x'); rubberBand($('sugs'), $('sugsIn'), 
 // ---------- chrome: thumbnails, status, steps, dock ----------
 function badgeFor(img) {
   if (img.ocr === 'running') return ['run', `Finding text ${Math.round(img.progress * 100)}%`];
+  const pre = isVid(img) ? fmtT(img.duration) + ' · ' : '';
   if (img.ocr === 'queued') return ['run', 'Queued'];
   if (img.ocr === 'failed') return ['b', 'Scan failed'];
-  if (img.ocr !== 'done') return ['w', 'Not scanned'];
+  if (img.ocr !== 'done') return ['w', pre + 'Not scanned'];
   const a = assess(img);
   if (a.uncovered) return ['b', `${a.uncovered} visible`];
-  if (a.outside) return ['w', `${a.outside} boxed`];
-  return ['ok', 'Covered'];
+  if (a.outside) return ['w', `${pre}${a.outside} boxed`];
+  return ['ok', pre + 'Covered'];
 }
 function thumbBands(img, el) {
   const b = el.querySelector('.tb'); b.innerHTML = '';
@@ -994,7 +1197,7 @@ function renderThumbs() {
   state.images.forEach((img, i) => {
     const el = document.createElement('div'); el.className = 'thumb' + (i === state.sel ? ' sel' : ''); el.title = img.label; el.setAttribute('role', 'button'); el.tabIndex = 0;
     const c = document.createElement('canvas'), s = Math.min(104 / img.w, 80 / img.h) * 2; c.width = Math.max(1, Math.round(img.w * s)); c.height = Math.max(1, Math.round(img.h * s));
-    c.getContext('2d').drawImage(img.canvas, 0, 0, c.width, c.height);
+    c.getContext('2d').drawImage(img.poster || img.canvas, 0, 0, c.width, c.height);
     const fr = document.createElement('div'); fr.className = 'fr'; fr.appendChild(c); el.appendChild(fr);
     const tb = document.createElement('div'); tb.className = 'tb'; fr.appendChild(tb); thumbBands(img, el);
     const [cls, txt] = badgeFor(img), b = document.createElement('span'); b.className = 'badge ' + cls; b.textContent = txt; el.appendChild(b);
@@ -1012,13 +1215,15 @@ function renderChrome() {
   dock.hidden = !n;
   $('bDownload').hidden = !n;
   $('bDownload').disabled = !n || !!downloadBusy;
-  $('title').textContent = n ? 'Review images' : 'Hide patient details';
-  $('imgCount').textContent = n ? `${n} ${n === 1 ? 'image' : 'images'}` : '';
+  const nv = state.images.filter(isVid).length;
+  $('title').textContent = !n ? 'Hide patient details' : !nv ? 'Review images' : nv === n ? (n === 1 ? 'Review video' : 'Review videos') : 'Review files';
+  $('imgCount').textContent = !n ? '' : !nv ? `${n} ${n === 1 ? 'image' : 'images'}` : nv === n ? `${n} ${n === 1 ? 'video' : 'videos'}` : `${n} files`;
   if (!downloadBusy) setDownloadLabel();
 }
 function setDownloadLabel() {
   const lbl = $('bDownloadLbl'), n = state.images.length;
-  if (lbl) lbl.textContent = n > 1 ? `Download ${n} images` : n === 1 ? 'Download image' : 'Download images';
+  const nv = state.images.filter(isVid).length;
+  if (lbl) lbl.textContent = nv ? (n === 1 ? 'Download video' : `Download ${n} files`) : n > 1 ? `Download ${n} images` : n === 1 ? 'Download image' : 'Download images';
 }
 function renderThumbBadgesOnly() {
   [...$('thumbsIn').children].forEach((el, i) => {
@@ -1033,21 +1238,24 @@ function renderStatus() {
   if (img) {
     if (img.note) parts.push(`<div class="alert i">${esc(img.note)}</div>`);
     if (img.burned) parts.push(`<div class="alert w">This DICOM reports burned-in patient details. Check it carefully.</div>`);
-    if (img.ocr === 'running' || img.ocr === 'queued') parts.push(`<div class="alert i">Finding text${img.ocr === 'running' ? ' ' + Math.round(img.progress * 100) + '%' : ''}. You can keep editing.</div>`);
+    if (img.ocr === 'running' || img.ocr === 'queued') parts.push(`<div class="alert i">Finding text${isVid(img) ? ' in the video' : ''}${img.ocr === 'running' ? ' ' + Math.round(img.progress * 100) + '%' : ''}. You can keep editing.</div>`);
     if (img.ocrMsg) parts.push(`<div class="alert ${img.ocr === 'failed' ? 'b' : 'w'}">${esc(img.ocrMsg)}</div>`);
     if (img.ocr === 'done') {
-      const a = assess(img), nOcr = img.dets.filter(d => d.src === 'ocr').length, nH = img.dets.length - nOcr;
+      const a = assess(img), nOcr = img.dets.filter(d => d.src === 'ocr' && !d.keep).length, nH = img.dets.filter(d => d.src !== 'ocr').length, nK = img.dets.filter(d => d.keep && !d.on).length;
+      const kept = nK ? ` ${nK} measurement${nK === 1 ? '' : 's'} or label${nK === 1 ? '' : 's'} left visible.` : '';
       if (a.uncovered) parts.push(`<div class="alert b">${a.uncovered} found text area${a.uncovered>1?'s':''} still visible. Cover ${a.uncovered>1?'them':'it'} or draw a box.</div>`);
       else if (a.outside) parts.push(`<div class="alert w">${a.outside} text area${a.outside>1?'s':''} found outside the bands and boxed. Check they cover everything.</div>`);
-      else parts.push(`<div class="alert i">${nOcr} text area${nOcr===1?'':'s'}${nH ? ` and ${nH} text-like mark${nH===1?'':'s'}` : ''} covered. Still check by eye.</div>`);
+      else parts.push(`<div class="alert i">${nOcr} name, date or ID area${nOcr===1?'':'s'}${nH ? ` and ${nH} text-like mark${nH===1?'':'s'}` : ''} covered${isVid(img) ? ' for the whole clip' : ''}.${kept} Still check by eye.</div>`);
     }
   }
   $('status').innerHTML = loadErrors + parts.join('');
 }
 let lastSelId = null;
+const CLS_NAME = {NAME: 'Name', ID: 'ID', DATE: 'Date', TIME: 'Time', FACILITY: 'Clinic', PERSONAL: 'Personal', TEXT: 'Header', MARK: 'Mark', MEAS: 'Kept', LABEL: 'Kept'};
 function refreshAll() {
   const img = cur();
-  if ((img ? img.id : null) !== lastSelId) { lastSelId = img ? img.id : null; resetZ(); }
+  if ((img ? img.id : null) !== lastSelId) { lastSelId = img ? img.id : null; resetZ(); if (P.playing && P.img !== img) pause(); }
+  $('player').hidden = !isVid(img); if (isVid(img)) updatePlayer(img);
   $('bDownload').disabled = !state.images.length || !!downloadBusy; $('bRemove').disabled = !img;
   const L = img ? layoutOf(img) : {bands: settings.bands, crop: null};
   $('ownLayout').checked = !!(img && img.own); $('ownLayout').disabled = !img;
@@ -1056,12 +1264,13 @@ function refreshAll() {
   const s = $('sugsIn'); s.innerHTML = '';
   if (img) for (const d of img.dets) {
     const row = document.createElement('label'); row.className = 'sug';
-    row.innerHTML = `<span class="dot ${d.src}"></span><span class="t">${esc(d.text)}</span><span class="hint">${d.conf != null ? d.conf + '%' : ''}</span><input type="checkbox" class="switch" aria-label="Cover ${esc(d.text)}" ${d.on ? 'checked' : ''}>`;
-    row.querySelector('input').onchange = ev => { const done = tapStart('toggle-suggestion-list', ev); d.on = ev.target.checked; refreshAll(); done(); };
+    row.innerHTML = `<span class="dot ${d.src}"></span><span class="t">${esc(d.text)}</span><span class="hint">${CLS_NAME[d.cls] || ''}</span><input type="checkbox" class="switch" aria-label="Cover ${esc(d.text)}" ${d.on ? 'checked' : ''}>`;
+    row.querySelector('input').onchange = ev => { const done = tapStart('toggle-suggestion-list', ev); d.on = ev.target.checked; d.user = true; refreshAll(); done(); };
     s.appendChild(row);
   }
   $('sugs').classList.toggle('empty', !img || !img.dets.length);
-  $('foundCount').textContent = img && img.dets.length ? `${img.dets.filter(d => d.on).length} of ${img.dets.length} covered` : '';
+  const nKept = img ? img.dets.filter(d => d.keep && !d.on).length : 0;
+  $('foundCount').textContent = img && img.dets.length ? (nKept ? `${img.dets.filter(d => d.on).length} covered, ${nKept} kept` : `${img.dets.filter(d => d.on).length} of ${img.dets.length} covered`) : '';
   renderStatus(); renderThumbBadgesOnly(); draw();
 }
 
@@ -1080,11 +1289,11 @@ $('bUndo').onclick = e => { const done = tapStart('undo-box', e), img = cur(); i
 $('bClearBoxes').onclick = () => { const img = cur(); if (!img) return; layoutOf(img).boxes.length = 0; refreshAll(); };
 $('bClearCrop').onclick = () => { const img = cur(); if (!img) return; const L = layoutOf(img); L.crop = null; if (L._global) state.global.crop = null; refreshAll(); };
 $('bPreview').onclick = e => { const done = tapStart('toggle-preview', e); state.preview = !state.preview; setPreviewBtn(); draw(); done(); };
-$('bSugOn').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => d.on = true); refreshAll(); } };
-$('bSugOff').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => d.on = false); refreshAll(); } };
+$('bSugOn').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => { if (!d.keep) { d.on = true; d.user = true; } }); refreshAll(); } };   // measurements and labels stay visible
+$('bSugOff').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => { d.on = false; d.user = true; }); refreshAll(); } };
 $('bOcr').onclick = () => { const img = cur(); if (img) queueOcr([img]); };
 $('bOcrAll').onclick = () => queueOcr(state.images.slice());
-$('bRemove').onclick = () => { if (state.sel < 0) return; state.images.splice(state.sel, 1); state.sel = Math.min(state.sel, state.images.length - 1); if (!state.images.length) { document.body.classList.remove('has-images'); loadErrors = ''; } renderThumbs(); refreshAll(); };
+$('bRemove').onclick = () => { if (state.sel < 0) return; disposeItem(state.images[state.sel]); state.images.splice(state.sel, 1); state.sel = Math.min(state.sel, state.images.length - 1); if (!state.images.length) { document.body.classList.remove('has-images'); loadErrors = ''; } renderThumbs(); refreshAll(); };
 const bindCheck = (id, obj, key) => { $(id).checked = !!obj[key]; $(id).onchange = e => { obj[key] = e.target.checked; saveSettings(); }; };
 bindCheck('ocrAuto', settings.ocr, 'auto'); bindCheck('ocrThorough', settings.ocr, 'thorough'); bindCheck('heurOn', settings.ocr, 'heur');
 const sensBtns = [...$('ocrSens').querySelectorAll('button')];
@@ -1106,6 +1315,191 @@ fileIn.onchange = e => { addFiles(fileIn.files, e); fileIn.value = ''; };
 document.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files, e); });
 document.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) addFiles(f, e); });
 let rzT = null; window.addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(() => { draw(); releaseZ(); }, 60); });
+
+// ---------- v6: video preview (the stage shows the current frame with its boxes) ----------
+const P = {playing: false, img: null, raf: 0, seeking: false, pendingT: null};
+function updatePlayer(img) {
+  img = img || cur(); if (!isVid(img)) return;
+  if (document.activeElement !== $('scrub') || P.playing) $('scrub').value = Math.round(Math.min(1, (img.t || 0) / img.duration) * 1000);
+  $('tcode').textContent = `${fmtT(img.t)} / ${fmtT(img.duration)}`;
+}
+function setPlayBtn() { const b = $('bPlay'); b.toggleAttribute('data-alt', P.playing); b.setAttribute('aria-pressed', P.playing); b.setAttribute('aria-label', P.playing ? 'Pause' : 'Play'); }
+async function showFrameAt(img, t) {
+  t = Math.max(0, Math.min(t, img.duration - 1e-3));
+  const x = img.canvas.getContext('2d');
+  if (img.cine) { const i = Math.min(img.cine.n - 1, Math.floor(t * img.cine.fps + 1e-6)); x.drawImage(await img.cine.frame(i), 0, 0); img.t = i / img.cine.fps; }
+  else { await seekVideo(img.video, t); x.drawImage(img.video, 0, 0, img.w, img.h); img.t = img.video.currentTime; }
+  if (img === cur()) { draw(); updatePlayer(img); }
+}
+function scrubTo(t) {
+  const img = cur(); if (!isVid(img)) return;
+  if (P.playing) pause();
+  P.pendingT = t; img.t = t; updatePlayer(img); if (P.seeking) return;
+  P.seeking = true;
+  (async () => { try { while (P.pendingT != null) { const x = P.pendingT; P.pendingT = null; try { await showFrameAt(img, x); } catch (e) { console.error(e); } } } finally { P.seeking = false; } })();
+}
+function play() {
+  const img = cur(); if (!isVid(img) || P.playing) return;
+  P.playing = true; P.img = img; setPlayBtn();
+  if ((img.t || 0) >= img.duration - 0.06) img.t = 0;
+  if (img.cine) {
+    const t0 = performance.now() - img.t * 1000;
+    const step = async () => {
+      if (!P.playing || P.img !== img) return;
+      const t = (performance.now() - t0) / 1000;
+      if (t >= img.duration) { pause(); return; }
+      await showFrameAt(img, t); P.raf = requestAnimationFrame(step);
+    };
+    step(); return;
+  }
+  const v = img.video; v.playbackRate = 1;
+  if (Math.abs(v.currentTime - img.t) > 0.05) v.currentTime = img.t;
+  const tick = () => {
+    if (!P.playing || P.img !== img) return;
+    img.canvas.getContext('2d').drawImage(v, 0, 0, img.w, img.h); img.t = v.currentTime;
+    if (img === cur()) { draw(); updatePlayer(img); }
+    if (v.ended || v.paused && v.currentTime >= img.duration - 0.05) { pause(); return; }
+    P.raf = requestAnimationFrame(tick);
+  };
+  v.play().then(() => { P.raf = requestAnimationFrame(tick); }, () => pause());
+}
+function pause() { P.playing = false; cancelAnimationFrame(P.raf); if (P.img && P.img.video) P.img.video.pause(); setPlayBtn(); }
+$('bPlay').onclick = e => { const done = tapStart('play-video', e); P.playing ? pause() : play(); done(); };
+$('scrub').addEventListener('input', e => { const img = cur(); if (isVid(img)) scrubTo(parseFloat(e.target.value) / 1000 * img.duration); });
+function disposeItem(img) {
+  if (!isVid(img)) return;
+  if (P.img === img) pause();
+  for (const v of [img.video, img.ocrVideo]) if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch {} v.remove(); }
+  if (img.url) { try { URL.revokeObjectURL(img.url); } catch {} }
+  img.video = img.ocrVideo = null;
+}
+
+// ---------- v6: making the output video ----------
+// Every frame is redrawn from pixels into a fresh canvas (crop, black boxes, watermark), scaled to fit 1280x720,
+// then encoded as H.264 with WebCodecs and packed into a new MP4 by the vendored mp4-muxer. No audio track and no
+// source metadata are ever written. MediaRecorder is the fallback where WebCodecs is missing.
+const OUT_LONG = 1280, OUT_SHORT = 720, OUT_FPS = 30, OUT_BPS = 1.2e6, KEY_EVERY = 2, DECODE_RATE = 1;
+function videoOutSize(img) {
+  const L = layoutOf(img), c = L.crop || {x: 0, y: 0, w: 1, h: 1}, sw = c.w * img.w, sh = c.h * img.h;
+  const s = Math.min(1, OUT_LONG / Math.max(sw, sh), OUT_SHORT / Math.min(sw, sh));
+  const ev = v => Math.max(16, 2 * Math.round(v * s / 2));
+  return {W: ev(sw), H: ev(sh), crop: c, sw, sh};
+}
+function paintVideoFrame(ctx, src, img, o) {   // the only pixels that ever reach the video file
+  const c = o.crop;
+  ctx.drawImage(src, c.x * img.w, c.y * img.h, o.sw, o.sh, 0, 0, o.W, o.H);
+  ctx.fillStyle = '#000';
+  for (const r of maskRects(img)) {
+    const x0 = Math.floor((r.x - c.x) / c.w * o.W), y0 = Math.floor((r.y - c.y) / c.h * o.H);
+    const x1 = Math.ceil((r.x + r.w - c.x) / c.w * o.W), y1 = Math.ceil((r.y + r.h - c.y) / c.h * o.H);
+    if (x1 > 0 && y1 > 0 && x0 < o.W && y0 < o.H) ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  }
+  drawWatermark(ctx.canvas);
+}
+async function pickAvc(W, H, bitrate) {
+  if (window.__forceRecorder || typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
+  for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.4d401f', 'avc1.42001f']) {
+    for (const cfg of [{codec, width: W, height: H, bitrate, framerate: OUT_FPS, bitrateMode: 'variable', latencyMode: 'quality', avc: {format: 'avc'}},
+                       {codec, width: W, height: H, bitrate, framerate: OUT_FPS, avc: {format: 'avc'}}]) {
+      try { const r = await VideoEncoder.isConfigSupported(cfg); if (r && r.supported) return cfg; } catch {}
+    }
+  }
+  return null;
+}
+// Calls onFrame(source, seconds) for each output frame (at most 30 a second). onFrame may return a promise to ask for a pause.
+async function forEachFrame(img, onFrame, onProg, realtime) {
+  if (img.cine) {
+    const t0 = performance.now(); let last = -1;
+    for (let i = 0; i < img.cine.n; i++) {
+      const t = i / img.cine.fps; if (last >= 0 && t - last < 1 / OUT_FPS - 1e-3) continue; last = t;
+      const c = await img.cine.frame(i);
+      if (realtime) { const due = t0 + t * 1000 - performance.now(); if (due > 0) await sleep(due); }
+      await onFrame(c, t); onProg(Math.min(1, (i + 1) / img.cine.n));
+    }
+    return;
+  }
+  const v = makeVideoEl(img.url);
+  try {
+    if (v.readyState < 2) { try { await seekVideo(v, 0); } catch {} if (v.readyState < 2) await once(v, 'loadeddata', 15000); }
+    if (!('requestVideoFrameCallback' in v)) {   // older browsers: step through by seeking (slower, but every frame is exact)
+      const t0 = performance.now();
+      for (let t = 0; t < img.duration - 1e-3; t += 1 / OUT_FPS) {
+        await seekVideo(v, t);
+        if (realtime) { const due = t0 + t * 1000 - performance.now(); if (due > 0) await sleep(due); }
+        await onFrame(v, v.currentTime); onProg(t / img.duration);
+      }
+      return;
+    }
+    v.playbackRate = realtime ? 1 : DECODE_RATE;
+    await new Promise((res, rej) => {
+      let last = -1, done = false, seen = performance.now(), held = false;
+      const finish = e => { if (done) return; done = true; clearInterval(dog); e ? rej(e) : res(); };
+      const dog = setInterval(() => { if (!held && performance.now() - seen > 12000) finish(new Error('Video processing stalled. Keep this page open and on screen while the video is made')); }, 1000);
+      const cb = (now, md) => {
+        if (done) return; seen = performance.now();
+        const t = md.mediaTime;
+        if (last < 0 || t - last >= 1 / OUT_FPS - 0.004) {
+          last = t;
+          let r; try { r = onFrame(v, t); } catch (e) { finish(e); return; }
+          if (r && r.then) { held = true; v.pause(); r.then(() => { held = false; seen = performance.now(); if (!done && !v.ended) v.play().catch(finish); }, finish); }
+        }
+        onProg(Math.min(1, t / img.duration));
+        if (!v.ended) v.requestVideoFrameCallback(cb);
+      };
+      v.requestVideoFrameCallback(cb);
+      v.addEventListener('ended', () => setTimeout(() => finish(), 60), {once: true});
+      v.addEventListener('error', () => finish(new Error('The video stopped decoding')), {once: true});
+      v.play().catch(finish);
+    });
+  } finally { try { v.pause(); v.removeAttribute('src'); v.load(); } catch {} v.remove(); }
+}
+async function encodeWebCodecs(img, o, cv, ctx, cfg, stats, onProg) {
+  await loadScript('vendor/mp4-muxer.js');
+  const M = window.Mp4Muxer;
+  const muxer = new M.Muxer({target: new M.ArrayBufferTarget(), video: {codec: 'avc', width: o.W, height: o.H, frameRate: OUT_FPS}, fastStart: 'in-memory', firstTimestampBehavior: 'offset'});
+  let err = null, lastKey = -1e9, lastTs = -1;
+  const enc = new VideoEncoder({output: (chunk, meta) => { try { muxer.addVideoChunk(chunk, meta); } catch (e) { err = err || e; } }, error: e => { err = e; }});
+  enc.configure(cfg);
+  const drain = () => new Promise(r => { const chk = () => (enc.encodeQueueSize <= 2 || err) ? r() : setTimeout(chk, 6); chk(); });
+  await forEachFrame(img, (src, t) => {
+    if (err) throw err;
+    paintVideoFrame(ctx, src, img, o);
+    let ts = Math.round(t * 1e6); if (ts <= lastTs) ts = lastTs + 1; lastTs = ts;
+    const vf = new VideoFrame(cv, {timestamp: ts, duration: Math.round(1e6 / OUT_FPS)}), key = t - lastKey >= KEY_EVERY - 1e-3;
+    if (key) lastKey = t;
+    enc.encode(vf, {keyFrame: key}); vf.close(); stats.frames++;
+    if (enc.encodeQueueSize > 6) return drain();
+  }, onProg, false);
+  await enc.flush(); if (err) throw err; enc.close();
+  muxer.finalize(); if (err) throw err;
+  return {blob: new Blob([muxer.target.buffer], {type: 'video/mp4'}), type: 'video/mp4', ext: 'mp4'};
+}
+async function encodeRecorder(img, o, cv, ctx, bitrate, stats, onProg) {
+  if (typeof MediaRecorder === 'undefined' || !cv.captureStream) throw new Error("This browser can't make videos. Use Safari 16.4 or later, or a current Chrome, Edge or Firefox");
+  const type = ['video/mp4;codecs=avc1.4d401f', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(t => { try { return MediaRecorder.isTypeSupported(t); } catch { return false; } });
+  if (!type) throw new Error("This browser can't record video");
+  paintVideoFrame(ctx, img.canvas, img, o);
+  const stream = cv.captureStream(OUT_FPS), rec = new MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: bitrate}), chunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  const stopped = new Promise(r => { rec.onstop = r; });
+  rec.start(1000);
+  await forEachFrame(img, (src, t) => { paintVideoFrame(ctx, src, img, o); stats.frames++; }, onProg, true);   // MediaRecorder records in real time
+  await sleep(150); rec.stop(); await stopped; stream.getTracks().forEach(t => t.stop());
+  const base = type.split(';')[0];
+  return {blob: new Blob(chunks, {type: base}), type: base, ext: base === 'video/mp4' ? 'mp4' : 'webm'};
+}
+async function encodeVideo(img, onProg) {
+  if (P.img === img) pause();
+  const t0 = performance.now(), o = videoOutSize(img), cv = document.createElement('canvas'); cv.width = o.W; cv.height = o.H;
+  const ctx = cv.getContext('2d', {alpha: false});
+  const bitrate = Math.round(OUT_BPS * Math.min(1, Math.max(0.35, o.W * o.H / (1280 * 720))));
+  const cfg = await pickAvc(o.W, o.H, bitrate);
+  const stats = {W: o.W, H: o.H, frames: 0, bitrate, path: cfg ? 'webcodecs' : 'mediarecorder', codec: cfg ? cfg.codec : ''};
+  const out = cfg ? await encodeWebCodecs(img, o, cv, ctx, cfg, stats, onProg) : await encodeRecorder(img, o, cv, ctx, bitrate, stats, onProg);
+  img.lastEncode = {...stats, bytes: out.blob.size, type: out.type, ms: Math.round(performance.now() - t0)};
+  window.__lastEncode = img.lastEncode;
+  return new File([out.blob], img.outName.replace(/\.\w+$/, '.' + out.ext), {type: out.type, lastModified: 0});
+}
 
 // ---------- download all, then return to the start ----------
 function restoreDownloadBtn() {
@@ -1134,6 +1528,7 @@ function resetApp() {
   exportUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch {} });
   exportUrls = [];
   ocrQueue.length = 0;
+  pause(); state.images.forEach(disposeItem); ready = null;
   state.images = []; state.pending = []; state.sel = -1; state.mode = 'box'; state.preview = false;
   state.global = { boxes: [], crop: null };
   loadErrors = ''; lastSelId = null; drag = null; panMode = false;
@@ -1143,40 +1538,59 @@ function resetApp() {
   restoreDownloadBtn();
   renderThumbs(); refreshAll();
 }
+let ready = null;   // files already made but not yet handed over (iOS wants a fresh tap after a long video encode)
+const layoutSig = () => JSON.stringify([state.images.map(i => [i.id, maskRects(i), layoutOf(i).crop]), settings.wm]);
 async function downloadAll(e) {
   const done = tapStart('download-images', e);
   const btn = $('bDownload'), lbl = $('bDownloadLbl');
   if (!state.images.length || downloadBusy) { done(); return; }
-  downloadBusy = true; btn.disabled = true;
-  const n = state.images.length;
+  if (ready && ready.sig === layoutSig()) { done(); downloadBusy = true; btn.disabled = true; await deliver(ready.files, ready.sig, true); return; }
+  ready = null; downloadBusy = true; btn.disabled = true;
+  const n = state.images.length, nv = state.images.filter(isVid).length;
   if (lbl) lbl.textContent = n === 1 ? 'Preparing…' : `Preparing ${n}…`;
   done();
   try {
-    const files = [];
-    for (let i = 0; i < state.images.length; i++) {
+    const files = [], sig = layoutSig();
+    for (let i = 0; i < n; i++) {
       const img = state.images[i];
-      files.push(new File([await toJpeg(renderOutput(img))], img.outName, {type: 'image/jpeg', lastModified: 0}));
-      if (lbl) lbl.textContent = `Preparing ${i + 1} of ${n}…`;
-    }
-    const canShare = !!(navigator.canShare && navigator.canShare({files}));
-    if (canShare) {
-      try {
-        await navigator.share({files, title: n === 1 ? 'Scan' : 'Scans'});
-      } catch (err) {
-        if (err && err.name === 'AbortError') { restoreDownloadBtn(); return; }   // share sheet cancelled: stay put
-        await triggerDownloads(files);                                          // share failed for another reason
+      if (isVid(img)) {
+        const pre = n > 1 ? `${i + 1} of ${n}: ` : '';
+        files.push(await encodeVideo(img, p => { if (lbl) lbl.textContent = `Making video ${pre}${Math.round(p * 100)}%`; }));
+      } else {
+        files.push(new File([await toJpeg(renderOutput(img))], img.outName, {type: 'image/jpeg', lastModified: 0}));
+        if (lbl) lbl.textContent = `Preparing ${i + 1} of ${n}…`;
       }
-    } else {
-      await triggerDownloads(files);
     }
-    flashOk(btn, 900);
-    await new Promise(r => setTimeout(r, reduced.matches ? 80 : 700));          // let downloads start before revoking blob URLs
-    resetApp();
+    window.__lastFiles = files;
+    await deliver(files, sig, false);
   } catch (err) {
     console.error(err);
-    loadErrors = `<div class="alert b load">Couldn't prepare the images: ${esc(err && err.message || err)}. Try again.</div>`;
+    loadErrors = `<div class="alert b load">Couldn't prepare the ${nv ? 'files' : 'images'}: ${esc(err && err.message || err)}. Try again.</div>`;
     renderStatus(); restoreDownloadBtn();
   }
+}
+async function deliver(files, sig, secondTap) {
+  const btn = $('bDownload'), lbl = $('bDownloadLbl'), n = files.length;
+  const canShare = !!(navigator.canShare && navigator.canShare({files}));
+  if (canShare) {
+    try {
+      await navigator.share({files, title: n === 1 ? 'Scan' : 'Scans'});
+    } catch (err) {
+      if (err && err.name === 'AbortError') { ready = {sig, files}; restoreDownloadBtn(); return; }   // share sheet cancelled: stay put, keep the files
+      if (err && err.name === 'NotAllowedError' && !secondTap) {                                       // the encode took longer than the tap allows: one more tap
+        ready = {sig, files}; downloadBusy = false; btn.disabled = false;
+        if (lbl) lbl.textContent = n === 1 ? (/^video/.test(files[0].type) ? 'Save video' : 'Save image') : `Save ${n} files`;
+        return;
+      }
+      await triggerDownloads(files);                                                                   // share failed for another reason
+    }
+  } else {
+    await triggerDownloads(files);
+  }
+  ready = null;
+  flashOk(btn, 900);
+  await new Promise(r => setTimeout(r, reduced.matches ? 80 : 700));          // let downloads start before revoking blob URLs
+  resetApp();
 }
 $('bDownload').onclick = downloadAll;
 
@@ -1190,7 +1604,8 @@ document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false
 
 if (location.protocol === 'file:') loadErrors = '<div class="alert b load">Opened as a local file. The text finder needs a served page, such as GitHub Pages or <code>python3 -m http.server</code>. Everything else works.</div>';
 setPreviewBtn(); refreshAll();
-window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, resetApp, downloadAll, perf, flags: {get pixelWorker() { return !pwBroken; }}};
+window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, resetApp, downloadAll, perf, flags: {get pixelWorker() { return !pwBroken; }},
+  encodeVideo, videoOutSize, play, pause, scrubTo, player: P, get ready() { return ready; }};
 })();
 </script>
 </body>
