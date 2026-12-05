@@ -110,8 +110,8 @@
   }
   const isMeasCore = b => MEAS_TOKEN.some(r => r.test(b));
   const isMeasTok = t => {               // also readouts OCR glued together: 'GA-12w3d', 'D1:2.34cm', 'BPD=2.45cm'
-    const b = clean(t); if (isMeasCore(b)) return true;
-    return [/^([A-Z]{1,5}|[A-Z]\/[A-Z])[-:=]?(\d.*)$/, /^([A-Z]{1,4}\d)[-:=]?(\d.*)$/].some(re => {
+    const b = clean(t).replace(/¢/g, 'C'); if (isMeasCore(b)) return true;     // v7: OCR reads 'cm' as '¢m'
+    return [/^([A-Z]{1,5}|[A-Z]\/[A-Z])[-:=]?(\d.*)$/, /^([A-Z]{1,4}\d)[-:=.]?(\d.*)$/].some(re => {   // v7: 'D1.2.34cm' (space read as a dot)
       const m = b.match(re); return !!(m && (KEEP.has(m[1]) || /^[DLWHMAV]\d$/.test(m[1])) && isMeasCore(m[2]));
     });
   };

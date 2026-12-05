@@ -538,7 +538,7 @@ async function decodeVideo(file, ext) {
   if (v.readyState < 2) { try { await once(v, 'loadeddata', 10000); } catch { throw fail("This video couldn't be decoded in this browser. Use MP4 (H.264)."); } }
   const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
   return {kind: 'VIDEO', sub: (ext || file.type.split('/')[1] || 'video').toUpperCase(), canvas: c, video: v, url, duration: d,
-    note: `Video ${c.width}×${c.height}, ${fmtT(d)}. Saves as an MP4 of at most 1280×720 with no sound. Boxes cover the whole clip.`};
+    note: `Video ${c.width}×${c.height}, ${fmtT(d)}. Saves as an MP4 of at most 1280×720 with no sound. Boxes cover the whole clip. Safe mode: any text that isn't clearly a measurement or label is covered. Tap to add a box, tap a box to remove it.`};
 }
 function isHeicMagic(h) {
   if (h.length < 12) return false;
@@ -621,7 +621,7 @@ async function decodeDicom(bytes, hasPreamble) {
     const duration = nFrames / fps;
     if (duration > VIDEO_MAX_S + 0.5) throw new Error(`This cine loop is ${fmtT(duration)} long. Loops up to ${fmtT(VIDEO_MAX_S)} work.`);
     return {kind: 'VIDEO', sub: 'DICOM', burned: burned === 'YES', canvas: await frame(0), duration, cine: {n: nFrames, fps, frame},
-      note: `DICOM cine ${cols}×${rows}, ${nFrames} frames at ${Math.round(fps * 10) / 10} fps (${fmtT(duration)}), ${tsName}. No DICOM tags are carried into the output. Saves as an MP4 of at most 1280×720.`};
+      note: `DICOM cine ${cols}×${rows}, ${nFrames} frames at ${Math.round(fps * 10) / 10} fps (${fmtT(duration)}), ${tsName}. No DICOM tags are carried into the output. Saves as an MP4 of at most 1280×720. Safe mode: any text that isn't clearly a measurement or label is covered.`};
   }
   return {kind: 'DICOM', note: `DICOM ${cols}×${rows}, ${tsName}. No DICOM tags are carried into the output.`, burned: burned === 'YES', canvas: await frame(0)};
 }
@@ -668,25 +668,26 @@ function scaledCanvas(src, w, h, smooth) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', {willReadFrequently: true});
   if (smooth) { x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; } x.drawImage(src, 0, 0, w, h); return {c, x};
 }
-async function analyseImage(img) {
-  const S = Math.min(1, 720 / Math.max(img.w, img.h)), w = Math.max(1, Math.round(img.w * S)), h = Math.max(1, Math.round(img.h * S));
+async function analyseImage(img, opts) {
+  const S = Math.min(1, (opts && opts.blobs ? 960 : 720) / Math.max(img.w, img.h)), w = Math.max(1, Math.round(img.w * S)), h = Math.max(1, Math.round(img.h * S));
   try {
     const bm = await createImageBitmap(img.canvas);
-    return await callPixel({op: 'analyse', bitmap: bm, w, h, S}, [bm]);
+    return await callPixel({op: 'analyse', bitmap: bm, w, h, S, opts}, [bm]);
   } catch (e) {                                                   // fallback: same maths on the main thread
     const {x} = scaledCanvas(img.canvas, w, h);
-    return PixelCore.analyse(x.getImageData(0, 0, w, h).data, w, h, S);
+    return PixelCore.analyse(x.getImageData(0, 0, w, h).data, w, h, S, opts);
   }
 }
 async function prepForOcr(img, mode, T) {
-  const scale = Math.min(3, Math.max(1, 2600 / Math.max(img.w, img.h))), W = Math.round(img.w * scale), H = Math.round(img.h * scale);
+  const scale = img.vid ? Math.min(3, Math.max(2, 3200 / Math.max(img.w, img.h))) : Math.min(3, Math.max(1, 2600 / Math.max(img.w, img.h)));   // v6.1: video text is small: 2-3x
+  const W = Math.round(img.w * scale), H = Math.round(img.h * scale);
   try {
     const bm = await createImageBitmap(img.canvas);
     const r = await callPixel({op: 'prep', bitmap: bm, w: W, h: H, mode, T}, [bm]);
     return {src: r.blob, scale};
   } catch (e) {
     const {c, x} = scaledCanvas(img.canvas, W, H, true), id = x.getImageData(0, 0, W, H);
-    PixelCore.thresholdForOcr(id.data, mode, T); x.putImageData(id, 0, 0);
+    PixelCore.thresholdForOcr(id.data, mode, T, W, H); x.putImageData(id, 0, 0);
     return {src: c, scale};
   }
 }
@@ -791,7 +792,7 @@ function dedupeWords(list) {
 // OCR one picture t = {canvas, w, h, _cone}. Confident words go to the classifier; low-confidence reads are kept aside as "weak"
 // and only used when they complete a clear name, date, ID or clinic pattern.
 async function readWords(t, passes, onPass, prog) {
-  const sens = settings.ocr.sens, minConf = sens === 'high' ? 20 : 40, w = await getWorker(), words = [], weak = [];
+  const sens = settings.ocr.sens, minConf = t.safe ? 25 : sens === 'high' ? 20 : 40, w = await getWorker(), words = [], weak = [];
   for (let k = 0; k < passes.length; k++) {
     const [mode, T] = passes[k];
     ocrCtx = prog ? {...prog, k, n: passes.length} : null;
@@ -803,7 +804,7 @@ async function readWords(t, passes, onPass, prog) {
       const b = wd.bbox, bw = (b.x1 - b.x0) / scale, bh = (b.y1 - b.y0) / scale;
       if (bh > t.h * 0.2 || bw > t.w * 0.9 || bh < 3) continue;
       const r = {x: b.x0/scale, y: b.y0/scale, w: bw, h: bh, text: tx, conf: Math.round(wd.confidence), src: 'ocr'};
-      if (wd.confidence < minConf || (alnum === 1 && wd.confidence < 75)) { if (wd.confidence >= 25 && alnum >= 3) weak.push(r); continue; }
+      if (wd.confidence < minConf || (alnum === 1 && wd.confidence < 75)) { if (wd.confidence >= (t.safe ? 10 : 25) && alnum >= (t.safe ? 2 : 3)) weak.push(r); continue; }
       // inside the scan itself, speckle makes fake "words": only keep confident reads there
       if (inCone(t, r) && (sens === 'high' ? (wd.confidence < 30 || alnum < 3) && wd.confidence < 65 : wd.confidence < 80 || alnum < 2)) { if (wd.confidence >= 30 && alnum >= 3) weak.push(r); continue; }
       words.push(r);
@@ -814,8 +815,29 @@ async function readWords(t, passes, onPass, prog) {
   return {words: dedupeWords(words), weak: dedupeWords(weak)};
 }
 const WEAK_OK = /^(FACILITY|DATE|ID|TIME)$/, WEAK_WHY = /^(label|after-label|dicom-name|date-label|facility|facility-phrase|pattern|long-number)$/;
+// v6.1 safe default for videos: only text the classifier positively marks as a measurement or label stays visible
+const UNIT_RE = /^(cm|mm|m|ml|s|ms|sec|cm\/s|m\/s|mmhg|bpm|hz|khz|mhz|db|%|g|kg|fps|cm2|cm3|mm2|x)$/i;
+function keepTok(tok) {
+  const c = String(tok).replace(/^[(\[{"'+=:\-]+|[)\]}",;:]+$/g, '');
+  if (!c || !/[A-Za-z0-9]/.test(c)) return true;
+  if (ScanClassifier.inKeep(c) || UNIT_RE.test(c) || /^[DLWHAV]\d[:.]?$/i.test(c)) return true;
+  // readouts only: 2.34cm, 1.1, 22w3d, D1:2.34cm, 120bpm. A misread word with digits in it ('Er20m') is NOT kept
+  if (/^[A-Z]\d[:=.\-]/i.test(c) && /\d:\d/.test(c.slice(3))) return false;                       // times stay covered
+  return /^([A-Z]\d[:=.\-]?)?\d{1,3}([.,]\d{1,3})?(cm|mm|ml|%|s|ms|bpm|hz|khz|mhz|db|cm\/s|m\/s|mmhg|g|kg|cm2|cm3|mm2)?$/i.test(c) || /^\d{1,2}w\d{1,2}d$/i.test(c);
+}
+const positiveKeep = sp => /^(MEAS|LABEL)$/.test(sp.cls) && String(sp.text).split(/\s+/).every(keepTok);
 function spansFor(t, words, weak) {
   const ctx = {W: t.w, H: t.h, inCone: r => inCone(t, r)};
+  if (t.safe) {   // weak reads outside the scan count too; every span that isn't clearly a readout or label is covered
+    // inside the scan the v6 classifier rules stay (labels such as 'LT OVARY CYST' are often half-read there); safe mode covers the header and footer bands and everything outside the scan
+    const outsideScan = r => !inCone(t, r) || r.y < 0.16 * t.h || r.y + r.h > 0.94 * t.h;
+    const all = [...words, ...weak.filter(w => !inCone(t, w))].map((w, i) => ({...w, _i: i}));
+    const sp = ScanClassifier.classify(all, ctx).filter(sp => /[A-Za-z0-9]{2}/.test(sp.text) || sp.redact)
+      .map(sp => sp.redact || positiveKeep(sp) || !outsideScan(sp) ? sp : {...sp, redact: true, strong: false, cls: /^(MEAS|LABEL)$/.test(sp.cls) ? 'TEXT' : sp.cls, why: 'safe'});
+    // a kept word right next to covered text on the same line ('Acc', 'DOB', 'ID') is covered too, unless it carries a number
+    const near = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5 * Math.min(a.h, b.h) && Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w) < 2 * Math.max(a.h, b.h);
+    return sp.map(a => a.redact || /\d/.test(a.text) || !outsideScan(a) || !sp.some(b => b.redact && near(a, b)) ? a : {...a, redact: true, strong: false, cls: 'TEXT', why: 'safe'});
+  }
   const ws = words.map((w, i) => ({...w, _i: i}));
   const spans = ScanClassifier.classify(ws, ctx).filter(sp => sp.redact || /[A-Za-z0-9]{2}/.test(sp.text));
   if (weak.length) {   // e.g. 'TEMA POLYCLINIC' printed over the scan grain reads at 40-70% confidence
@@ -877,8 +899,8 @@ function mergeTemporal(samples) {
   return regs;
 }
 async function findTextVideo(img) {
-  const d = img.duration, step = d <= 20 ? 0.5 : 1, period = Math.max(2, d / 10), cap = 24;
-  const work = {canvas: document.createElement('canvas'), w: img.w, h: img.h, _cone: null};
+  const d = img.duration, step = VIDEO_STEP, period = Math.max(1, d / 16), cap = VIDEO_OCR_CAP;
+  const work = {canvas: document.createElement('canvas'), w: img.w, h: img.h, _cone: null, vid: true, safe: true};
   work.canvas.width = img.w; work.canvas.height = img.h;
   const wx = work.canvas.getContext('2d', {willReadFrequently: true});
   const SW = 192, SH = Math.max(1, Math.round(img.h * SW / img.w)), sg = document.createElement('canvas'); sg.width = SW; sg.height = SH;
@@ -900,7 +922,13 @@ async function findTextVideo(img) {
   };
   const times = []; for (let t = 0; t < d - 1e-3; t += step) times.push(Math.round(t * 1000) / 1000);
   if (!times.length) times.push(0);
-  const samples = [], heurAll = []; let prevSig = null, lastOcr = -1e9, nOcr = 0, ocrErr = null;
+  const samples = []; let heurAll = [], prevSig = null, lastOcr = -1e9, nOcr = 0, ocrErr = null, maskC = null;
+  const hideCone = () => {   // later reads skip the scan itself: faster, and no speckle 'words'
+    const C = work._cone; if (!C) return;
+    if (!maskC || maskC._c !== C) { maskC = document.createElement('canvas'); maskC.width = C.w; maskC.height = C.h; maskC._c = C; const mx = maskC.getContext('2d'), id = mx.createImageData(C.w, C.h);
+      for (let i = 0; i < C.mask.length; i++) id.data[i*4+3] = C.mask[i] ? 255 : 0; mx.putImageData(id, 0, 0); }
+    wx.drawImage(maskC, 0, 0, img.w, img.h);
+  };
   img.progress = 0.02; updateProgress(img);
   for (let k = 0; k < times.length; k++) {
     if (!state.images.includes(img)) return;
@@ -908,25 +936,31 @@ async function findTextVideo(img) {
     await grab(t);
     const sig = sigOf();
     const why = k === 0 ? 'first' : t - lastOcr >= period - 1e-6 ? 'periodic' : changed(prevSig, sig) ? 'change' : '';
+    let fresh = false;
+    try {   // every sample: scan region + text-like blobs (no OCR needed), so text that shows up between reads is still covered
+      const a = await analyseImage(work, {blobs: true}); work._cone = mergeCone(work._cone, a.cone); outside = null;
+      const add = [...a.heur, ...(a.blobs || [])]; if (add.length) { heurAll = mergeRegions([...heurAll, ...add], () => true); fresh = true; }
+    } catch (e) { console.error(e); }
     if (why && nOcr < cap) {
-      try { const a = await analyseImage(work); work._cone = mergeCone(work._cone, a.cone); outside = null; heurAll.push(...a.heur); } catch (e) { console.error(e); }
       if (!ocrErr) {
         try {
           if (window.__forceOcrFail) throw new Error('OCR disabled for testing');
-          const {words, weak} = await readWords(work, nOcr === 0 ? ocrPasses() : [['bright', 150]], null, {img, base: k / times.length, span: 1 / times.length});
+          if (nOcr > 0 && nOcr % 4) hideCone();
+          const {words, weak} = await readWords(work, VIDEO_PASSES(nOcr === 0), null, {img, base: k / times.length, span: 1 / times.length});
           samples.push({t, why, spans: spansFor(work, words, weak)});
         } catch (e) { ocrErr = e; }
       }
       nOcr++; lastOcr = t; prevSig = sig; img._cone = work._cone;
-      const heur = mergeRegions(settings.ocr.heur || ocrErr ? heurAll : [], () => true);
-      img.dets = buildDets(img, mergeTemporal(samples), heur); firstBoxes(img);
     }
+    if (why || fresh) { img.dets = buildDets(img, mergeTemporal(samples), settings.ocr.heur || ocrErr ? heurAll : []); firstBoxes(img); }
     img.progress = (k + 1) / times.length; live(img);
   }
   img.ocrSamples = {sampled: times.length, read: nOcr, at: samples.map(a => [a.t, a.why])};
   if (ocrErr) img.ocrMsg = 'Text reader could not start (' + (ocrError(ocrErr)) + '). Used the simpler bright-mark detector instead.';
 }
 const ocrError = e => e && e.message || String(e);
+const VIDEO_STEP = 0.25, VIDEO_OCR_CAP = 48;   // v6.1
+const VIDEO_PASSES = first => first ? [['bright', 150], ['adapt', 22], ['stretch'], ['bright', 105]] : [['bright', 135], ['adapt', 22]];
 function firstBoxes(img) {
   const rec = perf.drops[perf.drops.length - 1];
   if (rec && rec.firstBoxesMs === undefined && img.dets.length) { rec.firstBoxesMs = -1; afterPaint(() => { rec.firstBoxesMs = since(rec.t0); }); }
@@ -944,7 +978,7 @@ function buildDets(img, spans, heur) {
   });
 }
 function pad(r, img) {
-  const p = isVid(img) ? Math.max(6, r.h * 0.2) : Math.max(4, r.h * 0.35, Math.min(img.w, img.h) * 0.004);   // video: tight 6 px+ pad, boxes already merge over time
+  const p = isVid(img) ? Math.max(8, r.h * 0.35) : Math.max(4, r.h * 0.35, Math.min(img.w, img.h) * 0.004);   // v6.1: video pad 8 px+ (hand shake, blur)
   const x = Math.max(0, r.x - p), y = Math.max(0, r.y - p);
   return {x, y, w: Math.min(img.w, r.x + r.w + p) - x, h: Math.min(img.h, r.y + r.h + p) - y};
 }
@@ -1130,10 +1164,16 @@ function endPointer(e, cancel) {
   if (!drag) return; const d = drag; drag = null;
   if (cancel) { draw(); return; }
   const done = tapStart(d.moved ? 'draw-box-or-crop' : 'tap-toggle-suggestion', e), img = cur(), L = layoutOf(img);
-  if (!d.moved) {   // tap: toggle a suggestion under the finger (generous 14px hit area)
-    const r = view.getBoundingClientRect(), tx = 14 / r.width, ty = 14 / r.height;
-    const hit = img.dets.slice().reverse().find(t => inRect(d.a.x, d.a.y, {x: t.x - tx, y: t.y - ty, w: t.w + 2*tx, h: t.h + 2*ty}));
-    if (hit) { hit.on = !hit.on; hit.user = true; refreshAll(); } else draw();
+  if (!d.moved) {   // tap: remove your own box, toggle a found one, or add a box here (generous 14px hit area)
+    const r = view.getBoundingClientRect(), tx = 14 / r.width, ty = 14 / r.height, grow = t => ({x: t.x - tx, y: t.y - ty, w: t.w + 2*tx, h: t.h + 2*ty});
+    const bi = state.mode === 'box' ? L.boxes.map((b, i) => [b, i]).reverse().find(([b]) => inRect(d.a.x, d.a.y, grow(b))) : null;
+    if (bi) { L.boxes.splice(bi[1], 1); chip('Box removed'); refreshAll(); done(); return; }
+    const hit = img.dets.slice().reverse().find(t => inRect(d.a.x, d.a.y, grow(t)));
+    if (hit) { hit.on = !hit.on; hit.user = true; refreshAll(); }
+    else if (state.mode === 'box') {
+      const bw = Math.min(0.5, 160 / r.width), bh = Math.min(0.3, 56 / r.height), c = (v, s) => Math.min(1 - s, Math.max(0, v - s / 2));
+      L.boxes.push({x: c(d.a.x, bw), y: c(d.a.y, bh), w: bw, h: bh}); chip(isVid(img) ? 'Box added to the whole clip' : 'Box added'); refreshAll();
+    } else draw();
     done(); return;
   }
   const r = normRect(d.a, d.b);

@@ -56,7 +56,10 @@
     if (mean > 120) return mask;
     const r = Math.max(4, Math.round(Math.max(w, h) / 70));
     const blur = boxBlur(g, w, h, r), content = new Uint8Array(n);
-    for (let i = 0; i < n; i++) content[i] = blur[i] > 28 ? 1 : 0;
+    // v6.1: a phone filming a screen sees dark grey, not black: measure the background and threshold above it
+    const smp = []; for (let i = 0; i < n; i += 13) smp.push(blur[i]); smp.sort((a, b) => a - b);
+    const thr = Math.max(28, smp[Math.floor(smp.length * 0.3)] + 18);
+    for (let i = 0; i < n; i++) content[i] = blur[i] > thr ? 1 : 0;
     const comps = components(content, w, h);
     const maxA = Math.max(0, ...comps.map(cc => cc.area));
     const big = comps.filter(cc => cc.area > n * 0.02 && (cc.area === maxA || (cc.area >= maxA * 0.05 && (cc.x1 - cc.x0) > w * 0.1 && (cc.y1 - cc.y0) > h * 0.15)));
@@ -96,19 +99,67 @@
     }
     return out;
   }
+  // v6.1: text-like regions found from edges alone (no OCR needed): dense, short-stroked, line-shaped edge clusters outside
+  // the scan region. Catches small, grey, blurred or noisy text that the reader can't read. Boxes are in source pixels.
+  function textBlobs(g, w, h, S, coneMask) {
+    const n = w * h, e = new Uint8Array(n);
+    // keep away from the scan's own border (its edge is not text)
+    const near = new Uint8Array(n), rr = 3;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (coneMask[y*w+x]) for (let dy = -rr; dy <= rr; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue; for (let dx = -rr; dx <= rr; dx++) { const xx = x + dx; if (xx >= 0 && xx < w) near[yy*w+xx] = 1; } }
+    // noise level from the median gradient, so phone grain does not count as text
+    const gs = []; for (let i = w + 1; i < n - w - 1; i += 17) gs.push(Math.abs(g[i+1] - g[i-1]) + Math.abs(g[i+w] - g[i-w])); gs.sort((a, b) => a - b);
+    const E = Math.max(34, (gs[Math.floor(gs.length * 0.5)] || 0) * 3 + 14);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x; if (near[i]) continue;
+      if (Math.abs(g[i+1] - g[i-1]) + Math.abs(g[i+w] - g[i-w]) > E) e[i] = 1;
+    }
+    const rx = Math.max(3, Math.round(w / 160)), joined = new Uint8Array(n);
+    for (let y = 0; y < h; y++) { let last = -1e9;
+      for (let x = 0; x < w; x++) if (e[y*w+x]) { if (x - last <= rx) for (let k = last + 1; k < x; k++) joined[y*w+k] = 1; joined[y*w+x] = 1; last = x; } }
+    const out = [];
+    for (const cc of components(joined, w, h)) {
+      const bw = cc.x1 - cc.x0 + 1, bh = cc.y1 - cc.y0 + 1;
+      if (bh < 3 || bh > h * 0.07 || bw < Math.max(5, bh * 1.2) || bw > w * 0.6) continue;
+      let ed = 0, rows = 0; for (const p of cc.pix) ed += e[p];
+      const dens = ed / (bw * bh); if (dens < 0.12 || dens > 0.85) continue;          // text strokes, not a filled shape or a single line
+      for (let y = cc.y0; y <= cc.y1; y++) { let any = 0; for (let x = cc.x0; x <= cc.x1; x++) if (e[y*w+x]) { any = 1; break; } rows += any; }
+      if (rows < 3) continue;                                                            // a thin line (ticks, rules) is not text
+      out.push({x: cc.x0 / S, y: cc.y0 / S, w: bw / S, h: bh / S, text: 'unread text', conf: null, src: 'heur', blob: true});
+    }
+    return out;
+  }
   // d = RGBA pixels of the image already scaled to w x h (S = that scale vs the source)
-  function analyse(d, w, h, S) {
+  function analyse(d, w, h, S, opts) {
     const n = w * h, g = new Uint8Array(n); let mean = 0;
     for (let i = 0; i < n; i++) { const v = Math.max(d[i*4], d[i*4+1], d[i*4+2]); g[i] = v; mean += v; }
     mean /= n;
     const mask = findCone(g, w, h, mean);
-    return {cone: {w, h, S, mask, mean}, heur: heuristic(g, w, h, S, mask, mean)};
+    const res = {cone: {w, h, S, mask, mean}, heur: heuristic(g, w, h, S, mask, mean)};
+    if (opts && opts.blobs && mean <= 120) res.blobs = textBlobs(g, w, h, S, mask);
+    return res;
   }
   // OCR preprocessing, in place. 'bright': keep only bright pixels (white/yellow/green overlay text) as black-on-white.
   // 'grey': plain inversion. Light images (photos of paper / light UIs) are handled the other way round.
-  function thresholdForOcr(d, mode, T) {
+  // v6.1 modes for small white-on-black text: 'adapt' (brighter than its neighbourhood -> black on white, handles grey
+  // text on grey screens), 'stretch' (contrast stretch, then invert) and 'plain' (contrast stretch, not inverted).
+  function thresholdForOcr(d, mode, T, w, h) {
     let sum = 0; for (let i = 0; i < d.length; i += 64) sum += Math.max(d[i], d[i+1], d[i+2]);
     const light = sum / (d.length / 64) > 140;
+    if ((mode === 'adapt' || mode === 'stretch' || mode === 'plain') && w && h) {
+      const n = w * h, g = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { const j = i * 4; g[i] = light ? 255 - Math.min(d[j], d[j+1], d[j+2]) : Math.max(d[j], d[j+1], d[j+2]); }
+      let o;
+      if (mode === 'adapt') {
+        const bl = boxBlur(g, w, h, Math.max(6, Math.round(Math.min(w, h) / 60))), C = T || 22; o = new Uint8Array(n);
+        for (let i = 0; i < n; i++) o[i] = g[i] - bl[i] > C && g[i] > 70 ? 0 : 255;
+      } else {
+        const s = []; for (let i = 0; i < n; i += 29) s.push(g[i]); s.sort((a, b) => a - b);
+        const lo = s[Math.floor(s.length * 0.05)], hi = Math.max(lo + 1, s[Math.floor(s.length * 0.997)]); o = new Uint8Array(n);
+        for (let i = 0; i < n; i++) { let v = (g[i] - lo) * 255 / (hi - lo); v = v < 0 ? 0 : v > 255 ? 255 : v; o[i] = mode === 'plain' ? v : 255 - v; }
+      }
+      for (let i = 0; i < n; i++) { const j = i * 4; d[j] = d[j+1] = d[j+2] = o[i]; }
+      return;
+    }
     for (let i = 0; i < d.length; i += 4) {
       let v = Math.max(d[i], d[i+1], d[i+2]);
       if (light) v = 255 - Math.min(d[i], d[i+1], d[i+2]);
@@ -116,5 +167,5 @@
       d[i] = d[i+1] = d[i+2] = o;
     }
   }
-  root.PixelCore = {analyse, thresholdForOcr};
+  root.PixelCore = {analyse, thresholdForOcr, textBlobs};
 })(typeof self !== 'undefined' ? self : this);
