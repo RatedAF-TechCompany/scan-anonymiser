@@ -5,9 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <!-- Privacy lock: the page may only talk to its own folder. No third-party hosts, no uploads, no analytics. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://share.justremovenames.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="theme-color" content="#000000">
-<title>Scan Anonymiser</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Just Remove Names">
+<title>Just Remove Names: anonymise ultrasound scans in your browser</title>
+<meta name="description" content="Black out patient names, IDs and dates on scans and videos before you post them. Runs in your browser, works offline.">
 <style>
 @font-face{
   font-family:"Inter";
@@ -26,7 +34,7 @@
    ===================================================================== */
 :root{
   --font:"Inter",-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-  --font-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --font-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
 
   /* type */
   --fs-sm:.875rem; --fs-body:1rem; --fs-lead:1.25rem; --fs-title:2.5rem;
@@ -38,7 +46,7 @@
   --line:#4A4A4A;        /* quiet frame + dividers */
   --mut:#B3B3B3;         /* labels, hints (10.4:1 on black, 7.9:1 on the card) */
   --field:#F3F3F3;       /* text field fill */
-  --accent:#276EF1;      /* selected / active only */
+  --accent:#FFFFFF;      /* v8: black and white only; selected / active state */
 
   /* spacing: unitless numbers are for the radius maths, px tokens for layout */
   --n-s0:4; --n-s1:8; --n-s2:16; --n-s3:24;
@@ -50,8 +58,8 @@
   --page:1120px;
 
   /* frames: thick and blocky, as asked for in v4 */
-  --n-bw:4; --n-bw-ctl:3;
-  --bw:4px; --bw-ctl:3px;
+  --n-bw:2; --n-bw-ctl:2;
+  --bw:2px; --bw-ctl:2px;
   --n-r-frame:12; --n-r-ctl:8;
   --r-frame:calc(var(--n-r-frame) * 1px);
   --r-ctl:calc(var(--n-r-ctl) * 1px);
@@ -217,6 +225,16 @@ input[type=range]::-moz-range-thumb{width:var(--s4);height:var(--s4);border-radi
 .vsrc{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1}
 body:not(.has-images) .player{display:none}
 
+/* ---------- v7: teaching labels, auto-crop, sizes ---------- */
+.seg.tools{grid-auto-columns:auto;grid-template-columns:minmax(0,1fr) minmax(0,1fr) var(--ctl) var(--ctl)}
+.seg button.icon,.tbtn{width:var(--ctl);padding:0}
+.annbar{display:grid;grid-template-columns:minmax(0,1fr) var(--ctl);gap:var(--s1);align-items:center}
+.annbar .hint{min-height:var(--ctl);display:flex;align-items:center}
+body:not(.has-images) .annbar{display:none}
+.card .stack{display:flex;flex-direction:column;gap:var(--s1)}
+.seg.sizes{grid-auto-columns:auto;grid-template-columns:max-content repeat(3,minmax(0,1fr))}
+.seg.sizes button{padding:0 var(--s1)}
+
 /* =====================================================================
    Nested radius. For an element with outer radius Rc, whose edge sits
    D = border + padding inside it, and whose own radius would be Rb:
@@ -261,6 +279,166 @@ body:not(.has-images) .player{display:none}
 ::view-transition-group(hero){animation-duration:.5s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
 ::view-transition-group(root){animation-duration:.3s}
 ::view-transition-old(hero),::view-transition-new(hero){height:100%;object-fit:contain}
+
+/* =====================================================================
+   v8 redesign: "Just Remove Names". Black and white only (greys allowed).
+   Injected by build-notes/patch_v8_design.py at the end of the v7 patch.
+   One grid: every block shares the page edges (--page, --side).
+   Display = Inter 800 (tight), labels = JetBrains Mono (self-hosted).
+   ===================================================================== */
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:100 800;font-display:swap;src:url("vendor/fonts/JetBrainsMono-Variable.woff2") format("woff2-variations"),url("vendor/fonts/JetBrainsMono-Variable.woff2") format("woff2")}
+:root{--mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;--rule:#2E2E2E;--side:clamp(20px,4vw,32px);--gutter:clamp(24px,4vw,48px)}
+body,body:not(.has-images),body.has-images{--page:1120px}
+body{overflow-x:hidden}
+.vh{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* landing: faint dot grid, fades out toward the bottom */
+body:not(.has-images){background-image:radial-gradient(rgb(255 255 255 / .09) 1px,transparent 1.2px);background-size:24px 24px;background-position:center top;-webkit-mask-image:none}
+body:not(.has-images) #app{background:linear-gradient(to bottom,transparent 55%,#000 100%)}
+
+/* ---------- header ---------- */
+header{min-height:80px;padding-top:var(--s2);padding-bottom:var(--s2);flex-wrap:wrap}
+.wordmark{display:inline-flex;align-items:baseline;gap:.26em;min-height:44px;align-self:center;font-size:1.3125rem;font-weight:800;letter-spacing:-.045em;line-height:1;color:var(--white);text-decoration:none;white-space:nowrap}
+.wordmark .nm{position:relative;display:inline-block;color:#B0B0B0}
+.wordmark .nm::after{content:"";position:absolute;left:-.08em;right:-.08em;top:.44em;height:.17em;background:var(--white)}
+.lock{min-height:36px;padding:0 var(--s2) 0 12px;border:1px solid #5A5A5A;border-radius:999px;font-family:var(--mono);font-size:.75rem;letter-spacing:.01em;color:#D0D0D0;white-space:nowrap}
+.lock .ic{width:16px;height:16px;stroke-width:2}
+@media (max-width:480px){.lock{font-size:.6875rem;padding-right:12px}.wordmark{font-size:1.1875rem}}
+
+/* ---------- the one grid ---------- */
+.wrap{gap:var(--gutter);padding-top:0;padding-left:max(var(--side),env(safe-area-inset-left));padding-right:max(var(--side),env(safe-area-inset-right));padding-bottom:var(--s7)}
+body:not(.has-images) .wrap{flex:1 1 auto;align-content:start;padding-top:clamp(var(--s2),5vh,var(--s7));padding-bottom:var(--s6);gap:var(--gutter)}
+header{padding-left:max(var(--side),env(safe-area-inset-left));padding-right:max(var(--side),env(safe-area-inset-right))}
+.titleblock{display:flex;flex-direction:column;justify-content:center;gap:var(--s2);min-width:0}
+.eyebrow{font-family:var(--mono);font-size:.75rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.eyebrow .sl-sep{display:inline-block;width:20px;height:1px;background:var(--mut);vertical-align:middle;margin:0 10px}
+body.has-images .eb-land,body:not(.has-images) .eb-edit{display:none}
+h1{text-align:left}
+.hero-h{font-size:clamp(2.75rem,9.2vw,5.25rem);font-weight:800;line-height:.98;letter-spacing:-.055em}
+body.has-images .hero-h,body:not(.has-images) #title{display:none}
+#title{font-size:clamp(2.25rem,4.4vw,3rem);font-weight:800;letter-spacing:-.045em;line-height:1.05}
+.redact{position:relative;display:inline-block;white-space:nowrap}
+.redact::after{content:"";position:absolute;left:-.07em;right:-.06em;top:.3em;bottom:.1em;background:var(--white);transform-origin:left center;animation:redact .75s .45s cubic-bezier(.7,0,.2,1) both}
+@keyframes redact{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.sub{margin-top:0;max-width:30em;font-size:1.125rem;line-height:1.5;font-style:normal;color:#C4C4C4}
+.sub b{color:var(--white);font-weight:600}
+
+/* specimen: what the app does to a scan header */
+body.has-images .specimen{display:none}
+.specimen{margin-top:var(--s1);display:grid;grid-template-columns:auto minmax(0,1fr);border:1px solid var(--rule);border-radius:var(--r-frame);background:rgb(0 0 0 / .6);font-family:var(--mono);font-size:.8125rem;line-height:1.35;overflow:hidden}
+.specimen>*{padding:12px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-width:0}
+.specimen .tag{border-right:1px solid var(--rule);color:var(--mut);font-size:.6875rem;letter-spacing:.1em;text-transform:uppercase;font-weight:600;min-width:78px}
+.specimen .tag+.val{border-bottom:0}
+.specimen .row1,.specimen .row1+.val{border-bottom:1px solid var(--rule)}
+.specimen .k{color:var(--mut)}
+.specimen .bar{display:inline-block;position:relative;color:var(--white);background:none;user-select:none;-webkit-user-select:none;height:1.05em;line-height:1;vertical-align:middle}
+.specimen .bar::after{content:"";position:absolute;inset:0;background:var(--white);transform-origin:left;animation:redact .6s cubic-bezier(.7,0,.2,1) both}
+.specimen .b2::after{animation-delay:.7s}.specimen .b3::after{animation-delay:.85s}.specimen .b4::after{animation-delay:1s}
+.specimen .keep{color:var(--white);font-weight:600}
+
+/* ---------- landing: text left, drop zone right (stacked below 900px) ---------- */
+@media (min-width:900px){
+  body:not(.has-images) .wrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch}
+  body:not(.has-images) .titleblock{grid-column:1;grid-row:1}
+  body:not(.has-images) main{grid-column:2;grid-row:1}
+  body:not(.has-images) .steps{grid-column:1/-1;grid-row:2}
+  body:not(.has-images) main #drop{flex:1 1 auto}
+}
+.group:has(> #thumbs[hidden]){display:none}
+body:not(.has-images) .group{margin-top:0}
+
+/* drop zone */
+#drop{position:relative;flex-direction:column;gap:var(--s2);min-height:clamp(260px,40vh,420px);padding:var(--s5) var(--s3);text-align:center;border:2px dashed #8C8C8C;border-radius:var(--r-frame);background:#0A0A0A;color:var(--white);transition:background .25s var(--ease),border-color .25s var(--ease),color .25s var(--ease)}
+#drop .c{position:absolute;width:22px;height:22px;border:0 solid var(--white);pointer-events:none;transition:transform .35s var(--ease)}
+#drop .c1{top:10px;left:10px;border-top-width:3px;border-left-width:3px;border-top-left-radius:6px}
+#drop .c2{top:10px;right:10px;border-top-width:3px;border-right-width:3px;border-top-right-radius:6px}
+#drop .c3{bottom:10px;left:10px;border-bottom-width:3px;border-left-width:3px;border-bottom-left-radius:6px}
+#drop .c4{bottom:10px;right:10px;border-bottom-width:3px;border-right-width:3px;border-bottom-right-radius:6px}
+#drop .ic.up{width:56px;height:56px;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:transform .35s var(--ease)}
+.dz-title{font-size:clamp(1.25rem,2.4vw,1.625rem);font-weight:700;letter-spacing:-.025em;line-height:1.2;max-width:15em}
+.dz-or{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 var(--s3);border:2px solid var(--white);border-radius:var(--r-ctl);font-weight:600;font-size:1rem;background:var(--white);color:var(--black)}
+.dz-fmt{font-family:var(--mono);font-size:.75rem;letter-spacing:.04em;color:var(--mut);max-width:30em;line-height:1.7}
+.dz-fmt i{font-style:normal;opacity:.55;padding:0 .35em}
+@media (hover:hover){#drop:hover{background:#151515;border-color:var(--white)}#drop:hover .ic.up{transform:translateY(-4px)}#drop:hover .c1{transform:translate(-3px,-3px)}#drop:hover .c2{transform:translate(3px,-3px)}#drop:hover .c3{transform:translate(-3px,3px)}#drop:hover .c4{transform:translate(3px,3px)}}
+#drop:active{background:#151515}
+#drop.drag{background:var(--white);color:var(--black);border-color:var(--white);border-style:solid}
+#drop.drag .c{border-color:var(--black)}
+#drop.drag .dz-fmt{color:#333}
+#drop.drag .dz-or{background:var(--black);color:var(--white);border-color:var(--black)}
+@media (max-width:899px){#drop{min-height:240px;padding:var(--s5) var(--s2)}}
+
+/* how it works */
+.steps{border-top:1px solid var(--rule);padding-top:var(--s4)}
+.steps h2{font-family:var(--mono);font-size:.75rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin-bottom:var(--s3)}
+.steps ol{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gutter)}
+.steps li{display:grid;grid-template-columns:auto 1fr;column-gap:var(--s2);align-content:start;min-width:0}
+.steps .n{grid-row:1/3;font-family:var(--mono);font-size:.8125rem;font-weight:700;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:2px solid var(--white);border-radius:50%;margin-top:-2px}
+.steps b{display:block;font-size:1.0625rem;font-weight:700;letter-spacing:-.02em;line-height:1.3}
+.steps p{margin-top:4px;color:#B8B8B8;font-size:.9375rem;line-height:1.5;max-width:26em}
+@media (max-width:760px){.steps ol{grid-template-columns:minmax(0,1fr);gap:var(--s3)}}
+body.has-images .steps{display:none}
+
+/* ---------- editor: processing + results share the same edges ---------- */
+body.has-images .titleblock{padding-top:var(--s1);gap:var(--s1)}
+body.has-images .wrap{gap:var(--s3) var(--gutter)}
+@media (min-width:900px){body.has-images .wrap{grid-template-columns:minmax(0,1fr) 360px}}
+.rowhead .label{font-family:var(--mono);font-size:.75rem;letter-spacing:.08em;text-transform:uppercase}
+.card{border-width:1px;border-color:#4A4A4A;background:#141414}
+.card h2,.sec{font-family:var(--mono);font-size:.75rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase}
+.sl span:first-child,.badge{font-family:var(--mono);font-size:.75rem}
+.stage{border-width:2px;border-color:#E6E6E6;background:#050505}
+.seg{border-width:2px}
+.switch:checked{background:var(--white)}
+.switch:checked::after{background:var(--black)}
+.thumb.sel .fr{border-color:var(--white)}
+.thumb .fr{border-width:2px}
+button.pri{letter-spacing:-.01em}
+#dock{box-shadow:0 -1px 0 var(--rule)}
+#dock :focus-visible{outline-color:var(--black)}
+footer.notesfoot{grid-column:1/-1;border-top:1px solid var(--rule);padding-top:var(--s3)}
+body:not(.has-images) footer.notesfoot{display:none}
+
+/* ---------- share slot + share.js panel (.jrn-share-*) ---------- */
+#jrn-share-slot{min-width:0}
+#jrn-share-slot:empty,body:not(.has-images) #jrn-share-slot{display:none}
+#jrn-share-slot .jrn-share-note{padding:14px var(--s2);border:1px solid #4A4A4A;border-radius:var(--r-frame);background:#141414;color:var(--mut);font-size:.875rem;line-height:1.5}
+#jrn-share-slot .jrn-share-note b{color:var(--white);font-family:var(--mono);font-size:.75rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin-right:.5em}
+/* share.js appends its panel to <body> as a fixed sheet. Restyle it to match, and lift it above the download bar. */
+body .jrn-share{left:50%;width:min(600px,calc(100vw - 2 * var(--side)));background:#0F0F0F;border:2px solid var(--white);border-radius:var(--r-frame);padding:var(--s2) var(--s3) var(--s3);box-shadow:0 16px 48px rgb(0 0 0 / .75);font-family:var(--font)}
+body.has-images .jrn-share{bottom:calc(var(--dock-h) + var(--s1) + env(safe-area-inset-bottom))}
+body .jrn-share-title{font-family:var(--mono);font-size:.75rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--white)}
+body .jrn-share-msg{color:#C4C4C4;font-size:.9375rem;line-height:1.5}
+body .jrn-share-url{border-radius:var(--r-ctl);font-family:var(--mono);font-size:.875rem;border:2px solid var(--field)}
+body .jrn-share-btn{border-width:2px;border-radius:var(--r-ctl);letter-spacing:-.01em}
+body .jrn-share-btn.jrn-share-pri{background:var(--white);color:var(--black)}
+body .jrn-share-btn:focus-visible,body .jrn-share-x:focus-visible,body .jrn-share-url:focus-visible,body .jrn-share-link:focus-visible{outline:3px solid var(--white);outline-offset:3px;box-shadow:0 0 0 6px var(--black)}
+body .jrn-share-link{color:#C4C4C4;min-height:44px;padding:0;margin-top:var(--s1)}
+body .jrn-share-bar{background:#3A3A3A}
+
+/* ---------- site footer ---------- */
+.sitefoot{max-width:var(--page);margin:0 auto;width:100%;padding:var(--s4) max(var(--side),env(safe-area-inset-right)) calc(var(--s4) + env(safe-area-inset-bottom)) max(var(--side),env(safe-area-inset-left))}
+.sitefoot .in{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s1) var(--s3);padding-top:var(--s3);border-top:1px solid var(--rule);font-family:var(--mono);font-size:.75rem;color:var(--mut);letter-spacing:.02em}
+.sitefoot a{display:inline-flex;align-items:center;min-height:44px;color:var(--white);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.sitefoot a:hover{text-decoration-thickness:2px}
+.sitefoot a:focus-visible{outline:2px solid var(--white);outline-offset:3px;border-radius:2px}
+body.has-images .sitefoot{padding-bottom:var(--s2)}
+body.has-images .sitefoot .in{border-top:0;padding-top:0}
+body:not(.has-images) #app{padding-bottom:0}
+/* visible keyboard focus everywhere, in white (the page is black and white only) */
+button:focus-visible,.btn:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,#drop:focus-visible,.thumb:focus-visible .fr{outline:3px solid var(--white);outline-offset:3px;box-shadow:0 0 0 6px var(--black)}
+#dock button:focus-visible{outline-color:var(--black);box-shadow:0 0 0 6px var(--white)}
+.stage .sctl button:focus-visible{outline-offset:-3px;box-shadow:none}
+@media (max-height:520px){body:not(.has-images) .wrap{padding-top:var(--s1)}}
+
+/* dock: the primary action sits under the results column, a quiet note under the settings column */
+.dock-note{display:none;font-family:var(--mono);font-size:.75rem;line-height:1.5;color:#3A3A3A;align-self:center}
+@media (min-width:900px){body.has-images .dock-note{display:block}}
+
+@media (max-width:480px){header{min-height:0;gap:2px var(--s2);padding-top:var(--s1);padding-bottom:var(--s1)}body:not(.has-images) .wrap{padding-top:var(--s3)}}
+
+body:not(.has-images) footer.sitefoot{display:block}
+body:not(.has-images) .wrap{padding-top:clamp(var(--s2),7vh,var(--s8))}
+
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important;transition-delay:0s!important;scroll-behavior:auto!important}
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
@@ -283,24 +461,40 @@ body:not(.has-images) .player{display:none}
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3M6.5 8.5L12 3l5.5 5.5M4 15v6h16v-6"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15L19 12z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19L19 5M10 5h9v9"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V4h14v3M12 4v16M8 20h8"/></symbol>
+  <symbol id="i-autocrop" viewBox="0 0 24 24"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><path d="M12 7l-5 9h10z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
 </svg>
 
 <div id="app">
 <header>
-  <span class="wordmark">Scan Anonymiser</span>
-  <span class="lock" title="Images are processed in this browser only. The page's security policy blocks any connection outside this site."><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-lock"/></svg><span>On-device only</span></span>
+  <a class="wordmark" href="./" aria-label="Just Remove Names, home">Just Remove <span class="nm">Names</span></a>
+  <span class="lock" title="Scans are anonymised inside this browser. Names and dates are removed on your device before anything leaves it. Share links hold only the anonymised copies and expire in 15 days."><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-lock"/></svg><span>Anonymised on your device</span></span>
 </header>
 
 <div class="wrap">
 <div class="titleblock">
+  <p class="eyebrow"><span class="eb-land">In your browser<span class="sl-sep"></span>No account<span class="sl-sep"></span>Works offline</span><span class="eb-edit">Review and cover</span></p>
+  <h1 class="hero-h"><span class="vh">Just remove names.</span><span aria-hidden="true">Just remove <span class="redact">names</span>.</span></h1>
   <h1 id="title">Hide patient details</h1>
-  <p class="sub" id="sub">Black out names, IDs and dates on scans before you post them.</p>
+  <p class="sub" id="sub">Drop in an ultrasound. Names, IDs and dates go black. <b>Measurements and labels stay exactly where they were.</b></p>
+  <div class="specimen" aria-hidden="true">
+    <span class="tag row1">Covered</span>
+    <span class="val row1"><span><span class="k">PATIENT</span> <span class="bar b2">JANE ROWANTREE</span></span> <span><span class="k">ID</span> <span class="bar b3">00482915</span></span> <span><span class="k">DOB</span> <span class="bar b4">14/03/1991</span></span></span>
+    <span class="tag">Kept</span>
+    <span class="val keep"><span>D1 2.31 cm</span> <span>GA 20w4d</span> <span>LT OVARY CYST</span></span>
+  </div>
 </div>
 
 <main>
   <div id="drop" class="reveal" tabindex="0" role="button" aria-label="Add scans: images (JPG, PNG, WebP, HEIC), videos (MP4, MOV, WebM) or DICOM, including cine loops" aria-describedby="sub" title="Add scans: images, videos (MP4, MOV, WebM) or DICOM">
+    <i class="c c1" aria-hidden="true"></i><i class="c c2" aria-hidden="true"></i><i class="c c3" aria-hidden="true"></i><i class="c c4" aria-hidden="true"></i>
     <svg class="ic up" aria-hidden="true" focusable="false"><use href="#i-upload"/></svg>
+    <span class="dz-title">Drag scans here</span>
+    <span class="dz-or" aria-hidden="true">or tap to choose</span>
+    <span class="dz-fmt" aria-hidden="true">JPG<i>/</i>PNG<i>/</i>WebP<i>/</i>HEIC<i>/</i>MP4<i>/</i>MOV<i>/</i>WebM<i>/</i>DICOM<br>Several files at once is fine</span>
     <input id="file" type="file" multiple accept="image/*,video/*,.mp4,.m4v,.mov,.webm,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
   </div>
   <div class="group">
@@ -309,11 +503,14 @@ body:not(.has-images) .player{display:none}
   </div>
 
   <div class="toolbar" id="toolbar">
-    <div class="seg" role="group" aria-label="Tool">
+    <div class="seg tools" role="group" aria-label="Tool">
       <button id="mBox" class="on" aria-pressed="true" title="Drag on the image to draw a black box">Black box</button>
       <button id="mCrop" aria-pressed="false" title="Drag to choose the part to keep. Everything outside is thrown away.">Crop</button>
+      <button id="mArrow" class="icon" aria-pressed="false" aria-label="Arrow" title="Drag to draw an arrow. Drag an arrow to move it."><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button id="mText" class="icon" aria-pressed="false" aria-label="Text label" title="Tap to add a short label. Drag a label to move it."><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></button>
     </div>
-    <button id="bUndo" title="Undo last box">Undo</button>
+    <button id="bAuto" class="tbtn" aria-label="Crop to the scan" title="Crop to the scan: trims the machine's menus and borders. Undo puts them back."><svg class="ic" aria-hidden="true"><use href="#i-autocrop"/></svg></button>
+    <button id="bUndo" title="Undo the last change">Undo</button>
     <button id="bClearCrop" hidden>Clear crop</button>
   </div>
   <div class="stage" id="stage">
@@ -338,7 +535,13 @@ body:not(.has-images) .player{display:none}
     <input type="range" id="scrub" min="0" max="1000" step="1" value="0" aria-label="Position in the video">
     <span class="num" id="tcode">0:00 / 0:00</span>
   </div>
+  <div class="annbar" id="annBar" hidden>
+    <input type="text" id="annText" maxlength="40" placeholder="Label text" aria-label="Label text" autocomplete="off" enterkeyhint="done">
+    <span class="hint" id="annHint" hidden>Arrow. Drag an end to point it, or the middle to move it.</span>
+    <button id="bAnnDel" aria-label="Delete" title="Delete this label or arrow"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
+  </div>
   <div id="status" aria-live="polite"></div>
+  <div id="jrn-share-slot"><p class="jrn-share-note"><b>Share link.</b> Saving also makes a link. Anyone who has it can download the anonymised files for 15 days, then it stops working.</p></div>
 </main>
 
 <aside aria-label="Settings">
@@ -351,6 +554,15 @@ body:not(.has-images) .player{display:none}
   <div class="card">
     <h2>Watermark</h2>
     <input type="text" id="wmText" placeholder="@yourhandle" maxlength="60" aria-label="Watermark text">
+  </div>
+
+  <div class="card" id="sizeCard">
+    <h2>Size</h2>
+    <div class="stack">
+      <div class="seg sizes" id="aspect" role="group" aria-label="Output size"><button data-v="orig" title="Keep the shape">Original</button><button data-v="9:16" title="Stories and Reels">9:16</button><button data-v="1:1" title="Square">1:1</button><button data-v="4:5" title="Portrait post">4:5</button></div>
+      <div class="seg" id="fmt" role="group" aria-label="Video format" hidden><button data-v="mp4">MP4</button><button data-v="gif">GIF</button></div>
+      <p class="hint" id="sizeHint">Black bars fill the space. Nothing is stretched.</p>
+    </div>
   </div>
 
   <details class="card" id="foundBox">
@@ -390,15 +602,32 @@ body:not(.has-images) .player{display:none}
   </details>
 </aside>
 
-<footer>
+<section class="steps" aria-labelledby="stepsH">
+  <h2 id="stepsH">How it works</h2>
+  <ol>
+    <li><span class="n" aria-hidden="true">1</span><b>Drop it in</b><p>Photos, videos or DICOM. It opens right here in your browser.</p></li>
+    <li><span class="n" aria-hidden="true">2</span><b>Check the black boxes</b><p>Names, IDs and dates are found and covered. Tap to add or remove any.</p></li>
+    <li><span class="n" aria-hidden="true">3</span><b>Save or share</b><p>Download clean copies, or get a link that expires after 15 days.</p></li>
+  </ol>
+</section>
+
+<footer class="notesfoot">
   <ul class="notes">
     <li><b>Check every image by eye.</b> The finder can miss names in odd places, handwriting and reflections.</li>
-    <li><b>Metadata removed.</b> Each image is redrawn from pixels and saved as a new JPEG with a random name, like <code>scan-3fa91c.jpg</code>.</li>
+    <li><b>Metadata removed.</b> Each image is redrawn from pixels and saved as a new JPEG, MP4 or GIF with a random name, like <code>scan-3fa91c.jpg</code>. DICOM tags are read only to find the patient's details in the picture, and are never saved.</li>
+    <li><b>Works offline.</b> Once opened, the app can be installed and used without a connection.</li>
     <li><b>Irreversible.</b> Black areas replace the original pixels. Cropping discards the rest.</li>
-    <li><b>On-device only.</b> Nothing is uploaded, and there are no analytics.</li>
+    <li><b>Stays on your device.</b> Names and dates are removed on your device before anything leaves it. Share links expire in 15 days.</li>
   </ul>
 </footer>
 </div><!-- /.wrap -->
+
+<footer class="sitefoot">
+  <div class="in">
+    <span>Just Remove Names. Check every image by eye before you post.</span>
+    <a href="mailto:hello@justremovenames.com">hello@justremovenames.com</a>
+  </div>
+</footer>
 </div><!-- /#app -->
 
 <div id="dock">
@@ -409,6 +638,7 @@ body:not(.has-images) .player{display:none}
         <span class="b" aria-hidden="true"><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg> Downloaded</span>
       </span>
     </button>
+    <p class="dock-note">Metadata stripped. Files are saved with random names.</p>
   </div>
 </div>
 
@@ -416,6 +646,8 @@ body:not(.has-images) .player{display:none}
 <script src="vendor/tesseract.min.js"></script>
 <script src="pixel-core.js"></script>
 <script src="classifier.js"></script>
+<script src="v7-core.js"></script>
+<script src="share.js" defer></script>
 <script>
 'use strict';
 (() => {
@@ -436,6 +668,8 @@ const settings = Object.assign({
 settings.bands = Object.assign({...DEFAULT_BANDS}, settings.bands);
 settings.wm = Object.assign({on:false, text:'', corner:'br', size:3.5, opacity:70}, settings.wm);
 settings.ocr = Object.assign({auto:true, thorough:true, heur:true, sens:'normal'}, settings.ocr);
+settings.out = Object.assign({aspect: 'orig', fmt: 'mp4'}, settings.out);
+if (!(settings.out.aspect in ScanV7.ASPECTS)) settings.out.aspect = 'orig'; if (!/^(mp4|gif)$/.test(settings.out.fmt)) settings.out.fmt = 'mp4';
 const saveSettings = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(settings)); } catch {} };
 
 // ---------- 10. response-time instrumentation (kept in memory only) ----------
@@ -448,7 +682,7 @@ function tapStart(name, ev) {           // call the returned fn once the visible
 }
 
 // ---------- state ----------
-const state = { images: [], pending: [], sel: -1, mode: 'box', preview: false, global: { boxes: [], crop: null } };
+const state = { images: [], pending: [], sel: -1, mode: 'box', preview: false, global: { boxes: [], crop: null }, annSel: null };
 let downloadBusy = false, exportUrls = [];
 let uid = 0;
 const cur = () => state.images[state.sel];
@@ -562,6 +796,12 @@ async function decodeDicom(bytes, hasPreamble) {
   const nFrames = parseInt(ds.string('x00280008') || '1', 10) || 1;
   const burned = (ds.string('x00280301') || '').trim().toUpperCase();
   const pel = ds.elements.x7fe00010;
+  // v7: the file's own patient details, used only to find the same text burned into the picture. Never saved.
+  const tg = t => { try { return (ds.string(t) || '').replace(/\0/g, '').trim(); } catch { return ''; } };
+  const tags = {PatientName: tg('x00100010'), PatientID: tg('x00100020'), PatientBirthDate: tg('x00100030'), StudyDate: tg('x00080020'), SeriesDate: tg('x00080021'),
+    AcquisitionDate: tg('x00080022'), ContentDate: tg('x00080023'), InstitutionName: tg('x00080080'), InstitutionalDepartmentName: tg('x00081040'), StationName: tg('x00081010'),
+    ReferringPhysicianName: tg('x00080090'), PerformingPhysicianName: tg('x00081050'), OperatorsName: tg('x00081070'), AccessionNumber: tg('x00080050'),
+    OtherPatientIDs: tg('x00101000'), PatientMotherBirthName: tg('x00101060')};
   if (!pel || !rows || !cols) throw new Error('This DICOM file has no image in it (it may be a report or structured data).');
   const isJpeg = ts === '1.2.840.10008.1.2.4.50', isRle = ts === '1.2.840.10008.1.2.5', bps = bits / 8, n = rows * cols;
   if (!isJpeg) {
@@ -620,10 +860,10 @@ async function decodeDicom(bytes, hasPreamble) {
     fps = Math.min(120, Math.max(1, fps));
     const duration = nFrames / fps;
     if (duration > VIDEO_MAX_S + 0.5) throw new Error(`This cine loop is ${fmtT(duration)} long. Loops up to ${fmtT(VIDEO_MAX_S)} work.`);
-    return {kind: 'VIDEO', sub: 'DICOM', burned: burned === 'YES', canvas: await frame(0), duration, cine: {n: nFrames, fps, frame},
+    return {kind: 'VIDEO', sub: 'DICOM', burned: burned === 'YES', canvas: await frame(0), duration, cine: {n: nFrames, fps, frame}, tags,
       note: `DICOM cine ${cols}×${rows}, ${nFrames} frames at ${Math.round(fps * 10) / 10} fps (${fmtT(duration)}), ${tsName}. No DICOM tags are carried into the output. Saves as an MP4 of at most 1280×720. Safe mode: any text that isn't clearly a measurement or label is covered.`};
   }
-  return {kind: 'DICOM', note: `DICOM ${cols}×${rows}, ${tsName}. No DICOM tags are carried into the output.`, burned: burned === 'YES', canvas: await frame(0)};
+  return {kind: 'DICOM', note: `DICOM ${cols}×${rows}, ${tsName}. No DICOM tags are carried into the output.`, burned: burned === 'YES', canvas: await frame(0), tags};
 }
 function toSamples(raw, bps, signed, little) {
   if (bps === 1) return raw;
@@ -715,7 +955,12 @@ async function addFiles(files, ev) {
     try {
       const d = await decodeFile(f);
       const img = {id: ++uid, label: f.name, canvas: d.canvas, w: d.canvas.width, h: d.canvas.height, kind: d.kind, note: d.note || '', burned: !!d.burned,
-        own: null, dets: [], ocr: 'idle', ocrMsg: '', progress: 0, outName: newName(), _cone: null};
+        own: null, dets: [], ocr: 'idle', ocrMsg: '', progress: 0, outName: newName(), _cone: null, ann: [], tagTerms: null};
+      if (d.tags) {   // v7: search terms from the file's tags; the raw tags are dropped here
+        img.tagTerms = ScanV7.dicomTerms(d.tags); d.tags = null;
+        const kinds = new Set(img.tagTerms.map(t => t.kind));
+        if (img.tagTerms.length) img.note += ` Also looks for the ${[['NAME', 'names'], ['ID', 'IDs'], ['DATE', 'dates'], ['FACILITY', 'clinic']].filter(([k]) => kinds.has(k)).map(([, w]) => w).join(', ')} from the file's own tags.`;
+      }
       if (d.kind === 'VIDEO') {   // videos keep their own layout: no header band, so readouts in the header stay; the text finder boxes names and dates
         Object.assign(img, {sub: d.sub, video: d.video || null, url: d.url || null, cine: d.cine || null, duration: d.duration, t: 0, outName: newName('mp4'),
           own: {bands: {top: 0, bottom: 0, left: 0, right: 0}, boxes: [], crop: null}});
@@ -826,7 +1071,7 @@ function keepTok(tok) {
   return /^([A-Z]\d[:=.\-]?)?\d{1,3}([.,]\d{1,3})?(cm|mm|ml|%|s|ms|bpm|hz|khz|mhz|db|cm\/s|m\/s|mmhg|g|kg|cm2|cm3|mm2)?$/i.test(c) || /^\d{1,2}w\d{1,2}d$/i.test(c);
 }
 const positiveKeep = sp => /^(MEAS|LABEL)$/.test(sp.cls) && String(sp.text).split(/\s+/).every(keepTok);
-function spansFor(t, words, weak) {
+function spansBase(t, words, weak) {
   const ctx = {W: t.w, H: t.h, inCone: r => inCone(t, r)};
   if (t.safe) {   // weak reads outside the scan count too; every span that isn't clearly a readout or label is covered
     // inside the scan the v6 classifier rules stay (labels such as 'LT OVARY CYST' are often half-read there); safe mode covers the header and footer bands and everything outside the scan
@@ -845,6 +1090,18 @@ function spansFor(t, words, weak) {
     for (const sp of ScanClassifier.classify(all, ctx)) {
       const hasWeak = sp.ws.some(w => w._i >= ws.length);
       if (hasWeak && sp.redact && sp.strong && (WEAK_OK.test(sp.cls) || (sp.cls === 'NAME' && (sp.whys || []).some(y => WEAK_WHY.test(y))))) spans.push({...sp, weakRead: true});
+    }
+  }
+  return spans;
+}
+const protectedWord = tx => ScanClassifier.inKeep(tx) || (/\d/.test(tx) && ScanClassifier.classifyText(tx, 'sector').some(s => !s.redact && /^(MEAS|LABEL)$/.test(s.cls)));   // labels, and readouts with numbers
+function spansFor(t, words, weak) {   // v7: v6.1 rules (incl. video safe mode), then the DICOM file's own name, ID, dates and clinic, allowing OCR slips; weak reads count too
+  let spans = spansBase(t, words, weak);
+  if (t.tagTerms && t.tagTerms.length) {
+    const tagSpans = ScanV7.matchTagTerms([...words, ...weak], t.tagTerms, protectedWord);
+    if (tagSpans.length) {
+      const under = s => tagSpans.some(q => overlap(q, s) > 0.5 * Math.min(q.w * q.h, s.w * s.h));
+      spans = spans.filter(s => (s.redact && s.strong) || !under(s)); spans.push(...tagSpans);
     }
   }
   return spans;
@@ -900,7 +1157,7 @@ function mergeTemporal(samples) {
 }
 async function findTextVideo(img) {
   const d = img.duration, step = VIDEO_STEP, period = Math.max(1, d / 16), cap = VIDEO_OCR_CAP;
-  const work = {canvas: document.createElement('canvas'), w: img.w, h: img.h, _cone: null, vid: true, safe: true};
+  const work = {canvas: document.createElement('canvas'), w: img.w, h: img.h, _cone: null, vid: true, safe: true, tagTerms: img.tagTerms};
   work.canvas.width = img.w; work.canvas.height = img.h;
   const wx = work.canvas.getContext('2d', {willReadFrequently: true});
   const SW = 192, SH = Math.max(1, Math.round(img.h * SW / img.w)), sg = document.createElement('canvas'); sg.width = SW; sg.height = SH;
@@ -973,7 +1230,7 @@ function buildDets(img, spans, heur) {
   const user = new Map(img.dets.filter(d => d.user).map(d => [d.key, d.on]));
   return [...f.map(x => ({...x, src: 'ocr'})), ...hh].map(r => {
     const p = pad(r, img), k = key(r), keep = !r.redact;
-    return {id: ++uid, key: k, src: r.src, text: r.text, conf: r.conf, cls: r.cls || 'TEXT', keep, user: user.has(k), on: user.has(k) ? user.get(k) : !keep,
+    return {id: ++uid, key: k, src: r.src, text: r.text, conf: r.conf, cls: r.cls || 'TEXT', keep, why: r.why || '', user: user.has(k), on: user.has(k) ? user.get(k) : !keep,
       raw: {x: r.x/img.w, y: r.y/img.h, w: r.w/img.w, h: r.h/img.h}, x: p.x/img.w, y: p.y/img.h, w: p.w/img.w, h: p.h/img.h};
   });
 }
@@ -1009,11 +1266,18 @@ function renderOutput(img, maxSide) {   // maxSide: optional cheap, downscaled s
     const x0 = Math.floor(r.x * W), y0 = Math.floor(r.y * H), x1 = Math.ceil((r.x + r.w) * W), y1 = Math.ceil((r.y + r.h) * H);
     x.fillRect(x0, y0, x1 - x0, y1 - y0);
   }
-  let out = c;
+  let out = c, ox = 0, oy = 0;
   if (L.crop) {
     const sx = Math.floor(L.crop.x * W), sy = Math.floor(L.crop.y * H);
     const sw = Math.max(1, Math.ceil((L.crop.x + L.crop.w) * W) - sx), sh = Math.max(1, Math.ceil((L.crop.y + L.crop.h) * H) - sy);
     out = document.createElement('canvas'); out.width = sw; out.height = sh; out.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh);
+    ox = -sx; oy = -sy;
+  }
+  if (img.ann && img.ann.length) drawAnn(out.getContext('2d'), img, W / img.w, ox, oy);   // v7: teaching labels, over the black boxes
+  const A = ScanV7.fitAspect(out.width, out.height, settings.out.aspect);                     // v7: social sizes, black padding, never stretched
+  if (A.W !== out.width || A.H !== out.height) {
+    const p = document.createElement('canvas'); p.width = A.W; p.height = A.H; const px = p.getContext('2d');
+    px.fillStyle = '#000'; px.fillRect(0, 0, A.W, A.H); px.drawImage(out, A.ox, A.oy); out = p;
   }
   drawWatermark(out); return out;
 }
@@ -1027,6 +1291,140 @@ function drawWatermark(c) {
   if (wm.corner === 'c') { px = (c.width - tw) / 2; py = (c.height + fs * 0.7) / 2; }
   x.shadowColor = 'rgba(0,0,0,.8)'; x.shadowBlur = fs * 0.15; x.lineWidth = Math.max(1, fs * 0.06); x.strokeStyle = 'rgba(0,0,0,.6)';
   x.strokeText(wm.text, px, py); x.fillStyle = '#fff'; x.fillText(wm.text, px, py); x.restore();
+}
+
+
+// ---------- v7: teaching labels (arrows and short captions), burned into the export ----------
+const ANN_FONT = fs => `700 ${fs}px Inter,-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif`;
+const annUnit = img => Math.min(img.w, img.h);          // sizes follow the picture, so the editor and the file match
+const mctx = document.createElement('canvas').getContext('2d');
+function captionBox(img, a) {                             // source pixels
+  const fs = Math.max(12, annUnit(img) * 0.05), padX = fs * 0.5, padY = fs * 0.3;
+  mctx.font = ANN_FONT(fs); const tw = mctx.measureText(a.text || ' ').width, w = tw + padX * 2, h = fs * 1.2 + padY * 2;
+  return {x: a.x * img.w - w / 2, y: a.y * img.h - h / 2, w, h, fs};
+}
+function annBounds(img, a) {
+  if (a.type === 'text') return captionBox(img, a);
+  const p = annUnit(img) * 0.05, x0 = Math.min(a.x1, a.x2) * img.w - p, y0 = Math.min(a.y1, a.y2) * img.h - p;
+  return {x: x0, y: y0, w: Math.abs(a.x2 - a.x1) * img.w + 2 * p, h: Math.abs(a.y2 - a.y1) * img.h + 2 * p};
+}
+// k: output pixels per source pixel; (ox, oy): where source pixel (0, 0) lands
+function drawAnn(ctx, img, k, ox, oy, list) {
+  const u = annUnit(img) * k;
+  for (const a of list || img.ann || []) {
+    if (a.type === 'arrow') {
+      const x1 = ox + a.x1 * img.w * k, y1 = oy + a.y1 * img.h * k, x2 = ox + a.x2 * img.w * k, y2 = oy + a.y2 * img.h * k;
+      const lw = Math.max(2, u * 0.012), hl = Math.max(lw * 4, u * 0.05), ang = Math.atan2(y2 - y1, x2 - x1);
+      const bx = x2 - Math.cos(ang) * hl * 0.7, by = y2 - Math.sin(ang) * hl * 0.7;
+      const head = [[x2, y2], [x2 - hl * Math.cos(ang - 0.45), y2 - hl * Math.sin(ang - 0.45)], [x2 - hl * Math.cos(ang + 0.45), y2 - hl * Math.sin(ang + 0.45)]];
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (const [col, extra] of [['#000', lw * 0.8], ['#fff', 0]]) {       // black edge, then white: readable on any grey
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = lw + extra * 2;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(bx, by); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(...head[0]); ctx.lineTo(...head[1]); ctx.lineTo(...head[2]); ctx.closePath(); if (extra) ctx.stroke(); ctx.fill();
+      }
+      ctx.restore();
+    } else if (a.type === 'text' && (a.text || '').trim()) {
+      const b = captionBox(img, a), X = ox + b.x * k, Y = oy + b.y * k, W = b.w * k, H = b.h * k, fs = b.fs * k, bw = Math.max(2, fs * 0.1);
+      ctx.save(); ctx.fillStyle = '#000'; ctx.fillRect(X, Y, W, H);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = bw; ctx.strokeRect(X + bw / 2, Y + bw / 2, W - bw, H - bw);
+      ctx.font = ANN_FONT(fs); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(a.text, X + W / 2, Y + H / 2 + fs * 0.05);
+      ctx.restore();
+    }
+  }
+}
+function annAt(img, p, tol) {                             // p: 0..1, tol: source pixels
+  const px = p.x * img.w, py = p.y * img.h, list = img.ann || [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const a = list[i];
+    if (a.type === 'text') { const b = captionBox(img, a); if (px >= b.x - tol && px <= b.x + b.w + tol && py >= b.y - tol && py <= b.y + b.h + tol) return {a, part: 'all'}; continue; }
+    const x1 = a.x1 * img.w, y1 = a.y1 * img.h, x2 = a.x2 * img.w, y2 = a.y2 * img.h;
+    if (Math.hypot(px - x2, py - y2) < tol * 1.5) return {a, part: 'head'};
+    if (Math.hypot(px - x1, py - y1) < tol * 1.5) return {a, part: 'tail'};
+    const L2 = (x2 - x1) ** 2 + (y2 - y1) ** 2 || 1, t = Math.max(0, Math.min(1, ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / L2));
+    if (Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1))) < tol) return {a, part: 'all'};
+  }
+  return null;
+}
+const tolSrc = img => 16 * img.w / (view.getBoundingClientRect().width || img.w);   // 16 CSS px around a label or arrow
+function showAnnBar() {
+  const img = cur(), a = state.annSel, ok = !!(a && img && (img.ann || []).includes(a));
+  $('annBar').hidden = !ok || state.preview; if (!ok) { state.annSel = null; return; }
+  $('annText').hidden = a.type !== 'text'; $('annHint').hidden = a.type === 'text';
+  if (a.type === 'text' && document.activeElement !== $('annText')) $('annText').value = a.text;
+}
+function deleteAnn(a) { const img = cur(); if (!img || !a) return; snap(img); img.ann = img.ann.filter(q => q !== a); state.annSel = null; refreshAll(); }
+
+// ---------- v7: one undo for boxes, crops, auto-crop and labels ----------
+const hist = [];
+function snap(img) {
+  const L = layoutOf(img);
+  hist.push({img, own: img.own, L, boxes: L.boxes.map(b => ({...b})), crop: L.crop ? {...L.crop} : null, ann: (img.ann || []).map(a => ({...a}))});
+  if (hist.length > 300) hist.shift();
+}
+const histFor = img => hist.filter(h => h.img === img || (h.L._global && !img.own && !h.own));
+function undo() {
+  const img = cur(); if (!img) return false;
+  const h = histFor(img).pop(); if (!h) return false;
+  hist.splice(hist.lastIndexOf(h), 1);
+  h.img.own = h.own;
+  h.L.boxes.splice(0, h.L.boxes.length, ...h.boxes); h.L.crop = h.crop; if (h.L._global) state.global.crop = h.crop;
+  const byId = new Map((h.img.ann || []).map(a => [a.id, a]));
+  h.img.ann = h.ann.map(a => Object.assign(byId.get(a.id) || {}, a));      // keep object identity so a selected label stays selected
+  if (state.annSel && !h.img.ann.includes(state.annSel)) state.annSel = null;
+  return true;
+}
+
+// ---------- v7: auto-crop to the scan (sector + its readouts + calipers), undoable ----------
+async function autoCropRect(img) {
+  let cone = img._cone;
+  if (!cone) { try { cone = img._cone = (await analyseImage(img)).cone; } catch (e) { console.error(e); } }
+  const S = Math.min(1, 480 / Math.max(img.w, img.h)), w = Math.max(1, Math.round(img.w * S)), h = Math.max(1, Math.round(img.h * S));
+  const d = scaledCanvas(img.canvas, w, h).x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+  for (let i = 0; i < g.length; i++) g[i] = Math.max(d[i*4], d[i*4+1], d[i*4+2]);
+  const keep = img.dets.filter(q => q.keep).map(q => ({x: q.raw.x * img.w, y: q.raw.y * img.h, w: q.raw.w * img.w, h: q.raw.h * img.h}));
+  return ScanV7.autoCrop({W: img.w, H: img.h, cone, keep, marks: ScanV7.colourMarks(d, w, h, S), content: ScanV7.contentBox(g, w, h, S), texture: ScanV7.textureBox(g, w, h, S)});
+}
+async function applyAutoCrop(img, ev) {
+  img = img || cur(); if (!img) return null;
+  const res = await autoCropRect(img);
+  if (!res.rect) { chip(res.why === 'already-tight' ? 'Already fits the scan' : 'No scan area found'); return res; }
+  snap(img);
+  if (!img.own && state.images.length > 1) img.own = {bands: {...settings.bands}, boxes: state.global.boxes.map(b => ({...b})), crop: state.global.crop ? {...state.global.crop} : null};   // each picture gets its own crop
+  const L = layoutOf(img); L.crop = res.rect; if (L._global) state.global.crop = res.rect;
+  chip('Cropped to the scan'); refreshAll(); return res;
+}
+
+// ---------- v7: GIF for short clips (vendored gifenc, MIT): one palette, 8-10 fps, at most 480 px ----------
+const gifOk = img => isVid(img) && img.duration <= ScanV7.GIF_MAX_S + 0.05;
+const useGif = img => settings.out.fmt === 'gif' && gifOk(img);
+async function encodeGif(img, onProg) {
+  if (P.img === img) pause();
+  await loadScript('vendor/gifenc.js');
+  const G = window.GifEnc, t0 = performance.now(), o0 = videoOutSize(img), plan = ScanV7.gifPlan(img.duration, o0.W, o0.H), side = Math.max(plan.W, plan.H);
+  const o = videoOutSize(img, {long: side, short: side});
+  const cv = document.createElement('canvas'); cv.width = o.W; cv.height = o.H;
+  const ctx = cv.getContext('2d', {alpha: false, willReadFrequently: true});
+  const n = Math.max(1, Math.floor(img.duration * plan.fps + 1e-6)), times = Array.from({length: n}, (_, i) => i / plan.fps);
+  let v = null;
+  if (!img.cine) { v = makeVideoEl(img.url); if (v.readyState < 2) { try { await seekVideo(v, 0); } catch {} if (v.readyState < 2) await once(v, 'loadeddata', 15000); } }
+  const frameAt = async t => { if (img.cine) return img.cine.frame(Math.min(img.cine.n - 1, Math.floor(t * img.cine.fps + 1e-6))); await seekVideo(v, t); return v; };
+  try {
+    const picks = [...new Set([0, 0.33, 0.66, 0.99].map(f => Math.min(n - 1, Math.floor(f * n))))], px = o.W * o.H * 4, sample = new Uint8ClampedArray(px * picks.length);
+    for (let i = 0; i < picks.length; i++) { paintVideoFrame(ctx, await frameAt(times[picks[i]]), img, o); sample.set(ctx.getImageData(0, 0, o.W, o.H).data, i * px); }
+    const palette = G.quantize(sample, plan.colours, {format: 'rgb444'}), gif = G.GIFEncoder(), delay = Math.round(1000 / plan.fps);
+    for (let i = 0; i < n; i++) {
+      paintVideoFrame(ctx, await frameAt(times[i]), img, o);
+      const index = G.applyPalette(ctx.getImageData(0, 0, o.W, o.H).data, palette, 'rgb444');
+      gif.writeFrame(index, o.W, o.H, i === 0 ? {palette, delay, repeat: 0} : {delay});
+      onProg((i + 1) / n); if (i % 3 === 2) await sleep(0);
+    }
+    gif.finish();
+    const blob = new Blob([gif.bytes()], {type: 'image/gif'});
+    img.lastEncode = {W: o.W, H: o.H, frames: n, fps: plan.fps, colours: plan.colours, path: 'gif', bytes: blob.size, type: 'image/gif', ms: Math.round(performance.now() - t0)};
+    window.__lastEncode = img.lastEncode;
+    return new File([blob], img.outName.replace(/\.\w+$/, '.gif'), {type: 'image/gif', lastModified: 0});
+  } finally { if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch {} v.remove(); } }
 }
 
 // ---------- 2. same-element transitions: View Transitions API, FLIP fallback ----------
@@ -1060,7 +1458,7 @@ function fitView() {
   const img = cur(); if (!img) return;
   const maxW = stage.clientWidth - 2, maxH = Math.max(260, window.innerWidth < 900 ? window.innerHeight * 0.55 : window.innerHeight - 400);   // keeps the stage clear of the bottom dock
   let sw, sh;
-  if (state.preview) { const L = layoutOf(img), cw = L.crop ? L.crop.w * img.w : img.w, ch = L.crop ? L.crop.h * img.h : img.h, s = Math.min(maxW / cw, maxH / ch, 1); sw = cw*s; sh = ch*s; }
+  if (state.preview) { const L = layoutOf(img), A = ScanV7.fitAspect(L.crop ? L.crop.w * img.w : img.w, L.crop ? L.crop.h * img.h : img.h, settings.out.aspect), s = Math.min(maxW / A.W, maxH / A.H, 1); sw = A.W*s; sh = A.H*s; }
   else { const s = Math.min(maxW / img.w, maxH / img.h, 1); sw = img.w * s; sh = img.h * s; }
   const dpr = window.devicePixelRatio || 1, rk = Math.max(1, Math.min(renderK, 4096 / (sw * dpr)));
   view.style.width = Math.round(sw) + 'px'; view.style.height = Math.round(sh) + 'px';
@@ -1091,7 +1489,13 @@ function draw() {
     x.fillRect(0, 0, W, cy); x.fillRect(0, cy + ch, W, H - cy - ch); x.fillRect(0, cy, cx, ch); x.fillRect(cx + cw, cy, W - cx - cw, ch);
     x.strokeStyle = '#fff'; x.lineWidth = lw * 1.5; x.strokeRect(cx, cy, cw, ch);
   }
-  if (drag && drag.moved) {
+  if (img.ann && img.ann.length) {   // v7: labels and arrows as they will be saved; the selected one gets a dashed accent frame
+    drawAnn(x, img, W / img.w, 0, 0);
+    const a = state.annSel;
+    if (a && img.ann.includes(a)) { const b = annBounds(img, a), k = W / img.w, g = lw * 2; x.strokeStyle = '#276EF1'; x.lineWidth = lw; x.setLineDash([lw * 3, lw * 2]); x.strokeRect(b.x * k - g, b.y * k - g, b.w * k + 2 * g, b.h * k + 2 * g); x.setLineDash([]); }
+  }
+  if (drag && drag.moved && !drag.ann && state.mode === 'arrow') drawAnn(x, img, W / img.w, 0, 0, [{type: 'arrow', x1: drag.a.x, y1: drag.a.y, x2: drag.b.x, y2: drag.b.y}]);
+  else if (drag && drag.moved && !drag.ann && state.mode !== 'text') {
     const r = normRect(drag.a, drag.b);
     x.strokeStyle = '#fff'; x.lineWidth = Math.max(lw, 3 * (W / (view.getBoundingClientRect().width || W))); x.setLineDash([lw*4, lw*3]);
     if (state.mode === 'box') { x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(...R(r)); }
@@ -1145,7 +1549,12 @@ view.addEventListener('pointerdown', e => {
   }
   if (pointers.size > 2 || suppress) return;
   if (panMode || spaceDown || e.button === 1) { gesture = {type: 'pan', sx: e.clientX, sy: e.clientY, x0: Z.x, y0: Z.y}; view.classList.remove('spring'); return; }
-  const p = ptr(e); drag = {a: p, b: p, moved: false};
+  const p = ptr(e);
+  if (state.mode === 'arrow' || state.mode === 'text') {   // v7: grab a label or arrow to move it
+    const hit = annAt(cur(), p, tolSrc(cur()));
+    if (hit) { drag = {a: p, b: p, moved: false, ann: hit.a, part: hit.part, orig: {...hit.a}, snapped: false}; state.annSel = hit.a; showAnnBar(); draw(); return; }
+  }
+  drag = {a: p, b: p, moved: false};
 });
 view.addEventListener('pointermove', e => {
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
@@ -1155,7 +1564,16 @@ view.addEventListener('pointermove', e => {
     Z.k = k1; Z.x = px0 + (cx - gesture.cx0) - k1 * (px0 - gesture.x0) / gesture.k0; Z.y = py0 + (cy - gesture.cy0) - k1 * (py0 - gesture.y0) / gesture.k0; applyZ(); return;
   }
   if (gesture && gesture.type === 'pan') { Z.x = gesture.x0 + e.clientX - gesture.sx; Z.y = gesture.y0 + e.clientY - gesture.sy; applyZ(); return; }
-  if (!drag) return; drag.b = ptr(e); if (Math.hypot(drag.b.sx - drag.a.sx, drag.b.sy - drag.a.sy) > 6) drag.moved = true; draw();
+  if (!drag) return; drag.b = ptr(e); if (Math.hypot(drag.b.sx - drag.a.sx, drag.b.sy - drag.a.sy) > 6) drag.moved = true;
+  if (drag.ann && drag.moved) {
+    if (!drag.snapped) { Object.assign(drag.ann, drag.orig); snap(cur()); drag.snapped = true; }
+    const a = drag.ann, o = drag.orig, dx = drag.b.x - drag.a.x, dy = drag.b.y - drag.a.y, c = v => Math.min(1, Math.max(0, v));
+    if (a.type === 'text') { a.x = c(o.x + dx); a.y = c(o.y + dy); }
+    else if (drag.part === 'head') { a.x2 = drag.b.x; a.y2 = drag.b.y; }
+    else if (drag.part === 'tail') { a.x1 = drag.b.x; a.y1 = drag.b.y; }
+    else { const ddx = Math.min(1 - Math.max(o.x1, o.x2), Math.max(-Math.min(o.x1, o.x2), dx)), ddy = Math.min(1 - Math.max(o.y1, o.y2), Math.max(-Math.min(o.y1, o.y2), dy)); a.x1 = o.x1 + ddx; a.x2 = o.x2 + ddx; a.y1 = o.y1 + ddy; a.y2 = o.y2 + ddy; }
+  }
+  draw();
 });
 function endPointer(e, cancel) {
   pointers.delete(e.pointerId);
@@ -1164,20 +1582,31 @@ function endPointer(e, cancel) {
   if (!drag) return; const d = drag; drag = null;
   if (cancel) { draw(); return; }
   const done = tapStart(d.moved ? 'draw-box-or-crop' : 'tap-toggle-suggestion', e), img = cur(), L = layoutOf(img);
+  if (d.ann) { state.annSel = d.ann; refreshAll(); done(); return; }                     // v7: a label or arrow was moved or tapped
+  if (state.mode === 'arrow') {
+    if (!d.moved || Math.hypot((d.b.x - d.a.x) * img.w, (d.b.y - d.a.y) * img.h) < annUnit(img) * 0.03) { state.annSel = null; refreshAll(); done(); return; }
+    snap(img); const a = {type: 'arrow', id: ++uid, x1: d.a.x, y1: d.a.y, x2: d.b.x, y2: d.b.y}; (img.ann ||= []).push(a); state.annSel = a; refreshAll(); done(); return;
+  }
+  if (state.mode === 'text') {
+    if (d.moved) { draw(); done(); return; }
+    snap(img); const a = {type: 'text', id: ++uid, x: d.a.x, y: d.a.y, text: 'Label'}; (img.ann ||= []).push(a); state.annSel = a; refreshAll();
+    const t = $('annText'); t.value = a.text; t.focus(); t.select(); done(); return;
+  }
   if (!d.moved) {   // tap: remove your own box, toggle a found one, or add a box here (generous 14px hit area)
     const r = view.getBoundingClientRect(), tx = 14 / r.width, ty = 14 / r.height, grow = t => ({x: t.x - tx, y: t.y - ty, w: t.w + 2*tx, h: t.h + 2*ty});
     const bi = state.mode === 'box' ? L.boxes.map((b, i) => [b, i]).reverse().find(([b]) => inRect(d.a.x, d.a.y, grow(b))) : null;
-    if (bi) { L.boxes.splice(bi[1], 1); chip('Box removed'); refreshAll(); done(); return; }
+    if (bi) { snap(img); L.boxes.splice(bi[1], 1); chip('Box removed'); refreshAll(); done(); return; }
     const hit = img.dets.slice().reverse().find(t => inRect(d.a.x, d.a.y, grow(t)));
     if (hit) { hit.on = !hit.on; hit.user = true; refreshAll(); }
     else if (state.mode === 'box') {
       const bw = Math.min(0.5, 160 / r.width), bh = Math.min(0.3, 56 / r.height), c = (v, s) => Math.min(1 - s, Math.max(0, v - s / 2));
-      L.boxes.push({x: c(d.a.x, bw), y: c(d.a.y, bh), w: bw, h: bh}); chip(isVid(img) ? 'Box added to the whole clip' : 'Box added'); refreshAll();
+      snap(img); L.boxes.push({x: c(d.a.x, bw), y: c(d.a.y, bh), w: bw, h: bh}); chip(isVid(img) ? 'Box added to the whole clip' : 'Box added'); refreshAll();
     } else draw();
     done(); return;
   }
   const r = normRect(d.a, d.b);
   if (r.w < 0.003 || r.h < 0.003) { draw(); done(); return; }
+  snap(img);
   if (state.mode === 'crop') L.crop = r; else { L.boxes.push(r); if (!img._boxFlash) { img._boxFlash = true; chip('Box added'); } }
   if (L._global) { state.global.crop = L.crop; }
   refreshAll(); done();
@@ -1263,7 +1692,7 @@ function renderChrome() {
 function setDownloadLabel() {
   const lbl = $('bDownloadLbl'), n = state.images.length;
   const nv = state.images.filter(isVid).length;
-  if (lbl) lbl.textContent = nv ? (n === 1 ? 'Download video' : `Download ${n} files`) : n > 1 ? `Download ${n} images` : n === 1 ? 'Download image' : 'Download images';
+  if (lbl) lbl.textContent = nv ? (n === 1 ? (useGif(state.images[0]) ? 'Download GIF' : 'Download video') : `Download ${n} files`) : n > 1 ? `Download ${n} images` : n === 1 ? 'Download image' : 'Download images';
 }
 function renderThumbBadgesOnly() {
   [...$('thumbsIn').children].forEach((el, i) => {
@@ -1294,17 +1723,18 @@ let lastSelId = null;
 const CLS_NAME = {NAME: 'Name', ID: 'ID', DATE: 'Date', TIME: 'Time', FACILITY: 'Clinic', PERSONAL: 'Personal', TEXT: 'Header', MARK: 'Mark', MEAS: 'Kept', LABEL: 'Kept'};
 function refreshAll() {
   const img = cur();
-  if ((img ? img.id : null) !== lastSelId) { lastSelId = img ? img.id : null; resetZ(); if (P.playing && P.img !== img) pause(); }
+  if ((img ? img.id : null) !== lastSelId) { lastSelId = img ? img.id : null; resetZ(); state.annSel = null; if (P.playing && P.img !== img) pause(); }
   $('player').hidden = !isVid(img); if (isVid(img)) updatePlayer(img);
   $('bDownload').disabled = !state.images.length || !!downloadBusy; $('bRemove').disabled = !img;
   const L = img ? layoutOf(img) : {bands: settings.bands, crop: null};
   $('ownLayout').checked = !!(img && img.own); $('ownLayout').disabled = !img;
-  $('bClearCrop').hidden = !L.crop; $('bUndo').disabled = !img || !(L.boxes && L.boxes.length);
+  $('bClearCrop').hidden = !L.crop; $('bUndo').disabled = !img || !(histFor(img).length || (L.boxes && L.boxes.length)); $('bAuto').disabled = !img;
+  showAnnBar(); showOut();
   for (const k of ['top','bottom','left','right']) { const id = 'b' + k[0].toUpperCase() + k.slice(1); $(id).value = L.bands[k]; $('v' + id.slice(1)).textContent = L.bands[k] + '%'; }
   const s = $('sugsIn'); s.innerHTML = '';
   if (img) for (const d of img.dets) {
     const row = document.createElement('label'); row.className = 'sug';
-    row.innerHTML = `<span class="dot ${d.src}"></span><span class="t">${esc(d.text)}</span><span class="hint">${CLS_NAME[d.cls] || ''}</span><input type="checkbox" class="switch" aria-label="Cover ${esc(d.text)}" ${d.on ? 'checked' : ''}>`;
+    row.innerHTML = `<span class="dot ${d.src}"></span><span class="t">${esc(d.text)}</span><span class="hint">${CLS_NAME[d.cls] || ''}${d.why === 'dicom-tag' ? ' (tag)' : ''}</span><input type="checkbox" class="switch" aria-label="Cover ${esc(d.text)}" ${d.on ? 'checked' : ''}>`;
     row.querySelector('input').onchange = ev => { const done = tapStart('toggle-suggestion-list', ev); d.on = ev.target.checked; d.user = true; refreshAll(); done(); };
     s.appendChild(row);
   }
@@ -1315,7 +1745,8 @@ function refreshAll() {
 }
 
 // ---------- wiring ----------
-function setMode(m) { state.mode = m; $('mBox').classList.toggle('on', m === 'box'); $('mCrop').classList.toggle('on', m === 'crop'); $('mBox').setAttribute('aria-pressed', m === 'box'); $('mCrop').setAttribute('aria-pressed', m === 'crop'); }
+const MODES = {box: 'mBox', crop: 'mCrop', arrow: 'mArrow', text: 'mText'};
+function setMode(m) { state.mode = m; for (const [k, id] of Object.entries(MODES)) { $(id).classList.toggle('on', m === k); $(id).setAttribute('aria-pressed', m === k); } if (m !== 'arrow' && m !== 'text' && state.annSel) { state.annSel = null; showAnnBar(); draw(); } }
 function setPreviewBtn() { const b = $('bPreview'); b.toggleAttribute('data-alt', state.preview); b.setAttribute('aria-pressed', state.preview); }
 const bandsChanged = img => { if (!img || !img.own) saveSettings(); };
 for (const k of ['top','bottom','left','right']) {
@@ -1324,16 +1755,32 @@ for (const k of ['top','bottom','left','right']) {
 }
 $('bResetBands').onclick = () => { const img = cur(), L = img ? layoutOf(img) : {bands: settings.bands}; Object.assign(L.bands, DEFAULT_BANDS); bandsChanged(img); refreshAll(); };
 $('ownLayout').onchange = e => { const img = cur(); if (!img) return; img.own = e.target.checked ? {bands: {...settings.bands}, boxes: state.global.boxes.map(b => ({...b})), crop: state.global.crop ? {...state.global.crop} : null} : null; refreshAll(); };
-$('mBox').onclick = () => setMode('box'); $('mCrop').onclick = () => setMode('crop');
-$('bUndo').onclick = e => { const done = tapStart('undo-box', e), img = cur(); if (!img) return; layoutOf(img).boxes.pop(); refreshAll(); done(); };
-$('bClearBoxes').onclick = () => { const img = cur(); if (!img) return; layoutOf(img).boxes.length = 0; refreshAll(); };
-$('bClearCrop').onclick = () => { const img = cur(); if (!img) return; const L = layoutOf(img); L.crop = null; if (L._global) state.global.crop = null; refreshAll(); };
-$('bPreview').onclick = e => { const done = tapStart('toggle-preview', e); state.preview = !state.preview; setPreviewBtn(); draw(); done(); };
+$('mBox').onclick = () => setMode('box'); $('mCrop').onclick = () => setMode('crop'); $('mArrow').onclick = () => setMode('arrow'); $('mText').onclick = () => setMode('text');
+$('bUndo').onclick = e => { const done = tapStart('undo-box', e), img = cur(); if (!img) return; if (!undo()) layoutOf(img).boxes.pop(); refreshAll(); done(); };
+$('bClearBoxes').onclick = () => { const img = cur(); if (!img) return; snap(img); layoutOf(img).boxes.length = 0; refreshAll(); };
+$('bAuto').onclick = async e => { const done = tapStart('auto-crop', e); await applyAutoCrop(cur(), e); done(); };
+$('annText').addEventListener('input', e => { const a = state.annSel, img = cur(); if (!a || a.type !== 'text' || !img) return; if (!a._typing) { snap(img); a._typing = true; } a.text = e.target.value.slice(0, 40); draw(); });
+$('annText').addEventListener('change', () => { const a = state.annSel; if (a) a._typing = false; });
+$('annText').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+$('annText').addEventListener('blur', () => { const a = state.annSel, img = cur(); if (a) a._typing = false; if (a && img && a.type === 'text' && !a.text.trim()) { img.ann = img.ann.filter(q => q !== a); state.annSel = null; refreshAll(); } });
+$('bAnnDel').onclick = () => deleteAnn(state.annSel);
+const aspBtns = [...$('aspect').querySelectorAll('button')], fmtBtns = [...$('fmt').querySelectorAll('button')];
+function showOut() {
+  aspBtns.forEach(b => { const on = b.dataset.v === settings.out.aspect; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  fmtBtns.forEach(b => { const on = b.dataset.v === settings.out.fmt; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  const vids = state.images.filter(isVid), img = cur(); $('fmt').hidden = !vids.length;
+  $('sizeHint').textContent = settings.out.fmt === 'gif' && vids.length ? (vids.some(v => !gifOk(v)) ? `GIF is for clips up to ${ScanV7.GIF_MAX_S} s. Longer clips save as MP4.` : 'GIF loops, has no sound and stays small. MP4 is sharper.') : settings.out.aspect === 'orig' ? 'Black bars fill the space. Nothing is stretched.' : 'Black bars fill the space. Nothing is stretched. The preview shows the result.';
+  if (!downloadBusy) setDownloadLabel();
+}
+aspBtns.forEach(b => b.onclick = e => { const done = tapStart('size-' + b.dataset.v, e); settings.out.aspect = b.dataset.v; saveSettings(); if (b.dataset.v !== 'orig' && cur() && !state.preview) { state.preview = true; setPreviewBtn(); } showOut(); showAnnBar(); draw(); done(); });
+fmtBtns.forEach(b => b.onclick = () => { settings.out.fmt = b.dataset.v; saveSettings(); showOut(); });
+$('bClearCrop').onclick = () => { const img = cur(); if (!img) return; snap(img); const L = layoutOf(img); L.crop = null; if (L._global) state.global.crop = null; refreshAll(); };
+$('bPreview').onclick = e => { const done = tapStart('toggle-preview', e); state.preview = !state.preview; setPreviewBtn(); showAnnBar(); draw(); done(); };
 $('bSugOn').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => { if (!d.keep) { d.on = true; d.user = true; } }); refreshAll(); } };   // measurements and labels stay visible
 $('bSugOff').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => { d.on = false; d.user = true; }); refreshAll(); } };
 $('bOcr').onclick = () => { const img = cur(); if (img) queueOcr([img]); };
 $('bOcrAll').onclick = () => queueOcr(state.images.slice());
-$('bRemove').onclick = () => { if (state.sel < 0) return; disposeItem(state.images[state.sel]); state.images.splice(state.sel, 1); state.sel = Math.min(state.sel, state.images.length - 1); if (!state.images.length) { document.body.classList.remove('has-images'); loadErrors = ''; } renderThumbs(); refreshAll(); };
+$('bRemove').onclick = () => { if (state.sel < 0) return; const gone = state.images[state.sel]; for (let i = hist.length - 1; i >= 0; i--) if (hist[i].img === gone) hist.splice(i, 1); disposeItem(gone); state.images.splice(state.sel, 1); state.sel = Math.min(state.sel, state.images.length - 1); if (!state.images.length) { document.body.classList.remove('has-images'); loadErrors = ''; } renderThumbs(); refreshAll(); };
 const bindCheck = (id, obj, key) => { $(id).checked = !!obj[key]; $(id).onchange = e => { obj[key] = e.target.checked; saveSettings(); }; };
 bindCheck('ocrAuto', settings.ocr, 'auto'); bindCheck('ocrThorough', settings.ocr, 'thorough'); bindCheck('heurOn', settings.ocr, 'heur');
 const sensBtns = [...$('ocrSens').querySelectorAll('button')];
@@ -1419,21 +1866,28 @@ function disposeItem(img) {
 // then encoded as H.264 with WebCodecs and packed into a new MP4 by the vendored mp4-muxer. No audio track and no
 // source metadata are ever written. MediaRecorder is the fallback where WebCodecs is missing.
 const OUT_LONG = 1280, OUT_SHORT = 720, OUT_FPS = 30, OUT_BPS = 1.2e6, KEY_EVERY = 2, DECODE_RATE = 1;
-function videoOutSize(img) {
+function videoOutSize(img, lim) {   // v7: crop, then the social size (black padding), then fit 1280x720 (or the GIF size)
+  lim = lim || {long: OUT_LONG, short: OUT_SHORT};
   const L = layoutOf(img), c = L.crop || {x: 0, y: 0, w: 1, h: 1}, sw = c.w * img.w, sh = c.h * img.h;
-  const s = Math.min(1, OUT_LONG / Math.max(sw, sh), OUT_SHORT / Math.min(sw, sh));
-  const ev = v => Math.max(16, 2 * Math.round(v * s / 2));
-  return {W: ev(sw), H: ev(sh), crop: c, sw, sh};
+  const A = ScanV7.fitAspect(Math.round(sw), Math.round(sh), settings.out.aspect), padded = settings.out.aspect !== 'orig';
+  const FW = padded ? A.W : sw, FH = padded ? A.H : sh;
+  const s = Math.min(1, lim.long / Math.max(FW, FH), lim.short / Math.min(FW, FH));
+  const ev = v => Math.max(16, 2 * Math.round(v * s / 2)), W = ev(FW), H = ev(FH);
+  if (!padded) return {W, H, crop: c, sw, sh, cx: 0, cy: 0, cw: W, ch: H, padded: false};
+  const k = Math.min(W / FW, H / FH), cw = Math.min(W, Math.round(sw * k)), ch = Math.min(H, Math.round(sh * k));
+  return {W, H, crop: c, sw, sh, cx: Math.floor((W - cw) / 2), cy: Math.floor((H - ch) / 2), cw, ch, padded: true};
 }
 function paintVideoFrame(ctx, src, img, o) {   // the only pixels that ever reach the video file
   const c = o.crop;
-  ctx.drawImage(src, c.x * img.w, c.y * img.h, o.sw, o.sh, 0, 0, o.W, o.H);
+  if (o.padded) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, o.W, o.H); }
+  ctx.drawImage(src, c.x * img.w, c.y * img.h, o.sw, o.sh, o.cx, o.cy, o.cw, o.ch);
   ctx.fillStyle = '#000';
   for (const r of maskRects(img)) {
-    const x0 = Math.floor((r.x - c.x) / c.w * o.W), y0 = Math.floor((r.y - c.y) / c.h * o.H);
-    const x1 = Math.ceil((r.x + r.w - c.x) / c.w * o.W), y1 = Math.ceil((r.y + r.h - c.y) / c.h * o.H);
-    if (x1 > 0 && y1 > 0 && x0 < o.W && y0 < o.H) ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    const x0 = Math.max(o.cx, o.cx + Math.floor((r.x - c.x) / c.w * o.cw)), y0 = Math.max(o.cy, o.cy + Math.floor((r.y - c.y) / c.h * o.ch));
+    const x1 = Math.min(o.cx + o.cw, o.cx + Math.ceil((r.x + r.w - c.x) / c.w * o.cw)), y1 = Math.min(o.cy + o.ch, o.cy + Math.ceil((r.y + r.h - c.y) / c.h * o.ch));
+    if (x1 > x0 && y1 > y0) ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
   }
+  if (img.ann && img.ann.length) { const k = o.cw / o.sw; drawAnn(ctx, img, k, o.cx - c.x * img.w * k, o.cy - c.y * img.h * k); }
   drawWatermark(ctx.canvas);
 }
 async function pickAvc(W, H, bitrate) {
@@ -1570,7 +2024,7 @@ function resetApp() {
   ocrQueue.length = 0;
   pause(); state.images.forEach(disposeItem); ready = null;
   state.images = []; state.pending = []; state.sel = -1; state.mode = 'box'; state.preview = false;
-  state.global = { boxes: [], crop: null };
+  state.global = { boxes: [], crop: null }; state.annSel = null; hist.length = 0;
   loadErrors = ''; lastSelId = null; drag = null; panMode = false;
   document.body.classList.remove('has-images', 'focus-stage');
   if (appEl) appEl.inert = false; if (dock) dock.inert = false;
@@ -1579,7 +2033,7 @@ function resetApp() {
   renderThumbs(); refreshAll();
 }
 let ready = null;   // files already made but not yet handed over (iOS wants a fresh tap after a long video encode)
-const layoutSig = () => JSON.stringify([state.images.map(i => [i.id, maskRects(i), layoutOf(i).crop]), settings.wm]);
+const layoutSig = () => JSON.stringify([state.images.map(i => [i.id, maskRects(i), layoutOf(i).crop, (i.ann || []).map(a => [a.type, a.x, a.y, a.x1, a.y1, a.x2, a.y2, a.text])]), settings.wm, settings.out]);
 async function downloadAll(e) {
   const done = tapStart('download-images', e);
   const btn = $('bDownload'), lbl = $('bDownloadLbl');
@@ -1595,13 +2049,15 @@ async function downloadAll(e) {
       const img = state.images[i];
       if (isVid(img)) {
         const pre = n > 1 ? `${i + 1} of ${n}: ` : '';
-        files.push(await encodeVideo(img, p => { if (lbl) lbl.textContent = `Making video ${pre}${Math.round(p * 100)}%`; }));
+        const gif = useGif(img);
+        files.push(await (gif ? encodeGif : encodeVideo)(img, p => { if (lbl) lbl.textContent = `Making ${gif ? 'GIF' : 'video'} ${pre}${Math.round(p * 100)}%`; }));
       } else {
         files.push(new File([await toJpeg(renderOutput(img))], img.outName, {type: 'image/jpeg', lastModified: 0}));
         if (lbl) lbl.textContent = `Preparing ${i + 1} of ${n}…`;
       }
     }
     window.__lastFiles = files;
+    document.dispatchEvent(new CustomEvent('jrn:outputs-ready', {detail: {files, anonymised: true}}));
     await deliver(files, sig, false);
   } catch (err) {
     console.error(err);
@@ -1619,7 +2075,7 @@ async function deliver(files, sig, secondTap) {
       if (err && err.name === 'AbortError') { ready = {sig, files}; restoreDownloadBtn(); return; }   // share sheet cancelled: stay put, keep the files
       if (err && err.name === 'NotAllowedError' && !secondTap) {                                       // the encode took longer than the tap allows: one more tap
         ready = {sig, files}; downloadBusy = false; btn.disabled = false;
-        if (lbl) lbl.textContent = n === 1 ? (/^video/.test(files[0].type) ? 'Save video' : 'Save image') : `Save ${n} files`;
+        if (lbl) lbl.textContent = n === 1 ? (/^video/.test(files[0].type) ? 'Save video' : files[0].type === 'image/gif' ? 'Save GIF' : 'Save image') : `Save ${n} files`;
         return;
       }
       await triggerDownloads(files);                                                                   // share failed for another reason
@@ -1638,14 +2094,20 @@ document.addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,select,textarea')) return;
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') $('bUndo').click();
   if (e.key === ' ' && cur() && document.activeElement === document.body) { spaceDown = true; view.classList.add('pan'); e.preventDefault(); }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && state.annSel) { e.preventDefault(); deleteAnn(state.annSel); return; }
   if (cur() && !e.ctrlKey && !e.metaKey) { if (e.key === '+' || e.key === '=') $('bZoomIn').click(); if (e.key === '-') $('bZoomOut').click(); if (e.key === '0') $('bZoomFit').click(); }
 });
 document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; view.classList.toggle('pan', panMode); } });
 
 if (location.protocol === 'file:') loadErrors = '<div class="alert b load">Opened as a local file. The text finder needs a served page, such as GitHub Pages or <code>python3 -m http.server</code>. Everything else works.</div>';
-setPreviewBtn(); refreshAll();
+setPreviewBtn(); showOut(); refreshAll();
 window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, resetApp, downloadAll, perf, flags: {get pixelWorker() { return !pwBroken; }},
-  encodeVideo, videoOutSize, play, pause, scrubTo, player: P, get ready() { return ready; }};
+  encodeVideo, videoOutSize, play, pause, scrubTo, player: P, get ready() { return ready; },
+  encodeGif, autoCropRect, applyAutoCrop, undo: () => $('bUndo').click(), hist, setMode, showOut};
+// v7: offline app. The service worker only caches this folder's own files (see sw.js).
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !window.__noSW) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', {scope: './'}).then(r => { window.__swReg = r; }, e => { window.__swErr = String(e && e.message || e); }); });
+}
 })();
 </script>
 </body>
