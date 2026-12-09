@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,8 +14,141 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Just Remove Names">
-<title>Just Remove Names: anonymise ultrasound scans in your browser</title>
-<meta name="description" content="Cover patient names, IDs and dates on scans and videos before you post them. Runs in your browser, works offline.">
+<title>Just Remove Names – Hide names on ultrasound &amp; baby scans</title>
+<meta name="description" content="Free tool to black out names, IDs and dates on ultrasound scans, baby scan photos, videos and DICOM files. Runs in your browser, on your device.">
+<link rel="canonical" href="https://justremovenames.com/">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Just Remove Names">
+<meta property="og:locale" content="en_GB">
+<meta property="og:url" content="https://justremovenames.com/">
+<meta property="og:title" content="Just Remove Names – Hide names on ultrasound &amp; baby scans">
+<meta property="og:description" content="Free tool to black out names, IDs and dates on ultrasound scans, baby scan photos, videos and DICOM files. Runs in your browser, on your device.">
+<meta property="og:image" content="https://justremovenames.com/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Just Remove Names: hide names on ultrasound and baby scans. A scan with the patient name, ID and date covered by black boxes, while measurements and labels stay.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Just Remove Names – Hide names on ultrasound &amp; baby scans">
+<meta name="twitter:description" content="Free tool to black out names, IDs and dates on ultrasound scans, baby scan photos, videos and DICOM files. Runs in your browser, on your device.">
+<meta name="twitter:image" content="https://justremovenames.com/og-image.png">
+<meta name="twitter:image:alt" content="Just Remove Names: hide names on ultrasound and baby scans. A scan with the patient name, ID and date covered by black boxes, while measurements and labels stay.">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Organization",
+   "@id": "https://justremovenames.com/#organization",
+   "name": "Just Remove Names",
+   "url": "https://justremovenames.com/",
+   "email": "hello@justremovenames.com",
+   "logo": {
+    "@type": "ImageObject",
+    "url": "https://justremovenames.com/icons/icon-512.png",
+    "width": 512,
+    "height": 512
+   },
+   "contactPoint": {
+    "@type": "ContactPoint",
+    "email": "hello@justremovenames.com",
+    "contactType": "customer support"
+   }
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://justremovenames.com/#website",
+   "name": "Just Remove Names",
+   "url": "https://justremovenames.com/",
+   "inLanguage": "en-GB",
+   "publisher": {
+    "@id": "https://justremovenames.com/#organization"
+   }
+  },
+  {
+   "@type": [
+    "WebApplication",
+    "SoftwareApplication"
+   ],
+   "@id": "https://justremovenames.com/#app",
+   "name": "Just Remove Names",
+   "alternateName": "Just Remove Names Scan Anonymiser",
+   "url": "https://justremovenames.com/",
+   "description": "Free tool to black out names, IDs and dates on ultrasound scans, baby scan photos, videos and DICOM files. Runs in your browser, on your device.",
+   "applicationCategory": [
+    "MedicalApplication",
+    "UtilitiesApplication"
+   ],
+   "operatingSystem": "Any (web browser)",
+   "browserRequirements": "Requires JavaScript.",
+   "isAccessibleForFree": true,
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "GBP"
+   },
+   "featureList": [
+    "Covers patient names, IDs and dates with black boxes",
+    "Keeps caliper measurements and pathology labels",
+    "Works with photos, baby scan photos, videos and DICOM files",
+    "Runs in the browser, on your device",
+    "Optional share links that expire after 15 days"
+   ],
+   "image": "https://justremovenames.com/og-image.png",
+   "publisher": {
+    "@id": "https://justremovenames.com/#organization"
+   },
+   "inLanguage": "en-GB"
+  },
+  {
+   "@type": "FAQPage",
+   "@id": "https://justremovenames.com/#faq",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "What does Just Remove Names cover, and what does it keep?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Covered: Patient names, IDs and numbers, Dates and times. Kept: Caliper measurements, Pathology labels, The scan itself."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Are my scans uploaded?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Names and dates are removed on your device before anything leaves it. Nothing is uploaded unless you tap Create share link, and share links expire in 15 days."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Does it remove hidden photo metadata?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Each image is redrawn from pixels and saved as a new JPEG, MP4 or GIF with a random name, like scan-3fa91c.jpg. DICOM tags are read only to find the patient's details in the picture, and are never saved."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can it miss a name?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "The finder can miss names in odd places, handwriting and reflections."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Does it work offline?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Once opened, the app can be installed and used without a connection."
+     }
+    }
+   ]
+  }
+ ]
+}
+</script>
 <style>
 @font-face{
   font-family:"Inter";
@@ -613,6 +746,13 @@ body.has-images .totop{display:none}
 .info-dlg.about-only #dlgCovered{display:none}
 .info-dlg.about-only #dlgAbout{border-top:0;margin-top:0;padding-top:12px}
 
+/* ---------- SEO layer: review heading is now a <p id="title">, footer guide links ---------- */
+#title{margin:0;font-weight:300;color:var(--ink);letter-spacing:-.025em}
+/* guides sit on their own quiet line under the original footer row, so the sentence and email keep their places */
+footer.sitefoot nav.foot-guides{display:flex;flex-wrap:wrap;gap:0 20px;flex:1 0 100%;margin-top:-8px}
+footer.sitefoot nav.foot-guides a{color:var(--grey);font-size:.9375rem}
+@media (hover:hover){footer.sitefoot nav.foot-guides a:hover{color:var(--blue)}}
+
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important;transition-delay:0s!important;scroll-behavior:auto!important}
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
@@ -659,7 +799,7 @@ body.has-images .totop{display:none}
 <div class="wrap">
 <div class="titleblock">
   <h1 class="hero-h">Just Remove Names</h1>
-  <h1 id="title">Hide patient details</h1>
+  <p id="title">Hide patient details</p>
   <button type="button" class="btn-link restart" id="bStartAgain">Start again with new scans</button>
   <p class="sub" id="sub">Black out names and dates on your scans, right on your device.</p>
   <div class="hero-cta">
@@ -838,6 +978,10 @@ body.has-images .totop{display:none}
   <div class="in">
     <span>Just Remove Names. Check every image by eye before you post.</span>
     <a href="mailto:hello@justremovenames.com">hello@justremovenames.com</a>
+    <nav class="foot-guides" aria-label="Guides">
+      <a href="guides/remove-name-from-baby-scan.html">Baby scan guide</a>
+      <a href="guides/anonymise-ultrasound-images.html">Ultrasound guide</a>
+    </nav>
   </div>
 </footer>
 <a class="totop" id="toTop" href="#top" aria-label="Back to top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></a>
