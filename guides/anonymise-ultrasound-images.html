@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://share.justremovenames.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#FFFFFF">
+<link rel="icon" type="image/png" sizes="32x32" href="../icons/favicon-32.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<title>Anonymise ultrasound images before sharing | Just Remove Names</title>
+<meta name="description" content="How to anonymise ultrasound images, videos and DICOM files before sharing or teaching: remove names, IDs and dates, keep the measurements.">
+<link rel="canonical" href="https://justremovenames.com/guides/anonymise-ultrasound-images.html">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Just Remove Names">
+<meta property="og:locale" content="en_GB">
+<meta property="og:url" content="https://justremovenames.com/guides/anonymise-ultrasound-images.html">
+<meta property="og:title" content="Anonymise ultrasound images before sharing | Just Remove Names">
+<meta property="og:description" content="How to anonymise ultrasound images, videos and DICOM files before sharing or teaching: remove names, IDs and dates, keep the measurements.">
+<meta property="og:image" content="https://justremovenames.com/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Just Remove Names: hide names on ultrasound and baby scans. A scan with the patient name, ID and date covered by black boxes, while measurements and labels stay.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Anonymise ultrasound images before sharing | Just Remove Names">
+<meta name="twitter:description" content="How to anonymise ultrasound images, videos and DICOM files before sharing or teaching: remove names, IDs and dates, keep the measurements.">
+<meta name="twitter:image" content="https://justremovenames.com/og-image.png">
+<meta name="twitter:image:alt" content="Just Remove Names: hide names on ultrasound and baby scans. A scan with the patient name, ID and date covered by black boxes, while measurements and labels stay.">
+<link rel="stylesheet" href="guide.css">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "Organization",
+   "@id": "https://justremovenames.com/#organization",
+   "name": "Just Remove Names",
+   "url": "https://justremovenames.com/",
+   "email": "hello@justremovenames.com",
+   "logo": {
+    "@type": "ImageObject",
+    "url": "https://justremovenames.com/icons/icon-512.png",
+    "width": 512,
+    "height": 512
+   },
+   "contactPoint": {
+    "@type": "ContactPoint",
+    "email": "hello@justremovenames.com",
+    "contactType": "customer support"
+   }
+  },
+  {
+   "@type": "Article",
+   "@id": "https://justremovenames.com/guides/anonymise-ultrasound-images.html#article",
+   "headline": "How to anonymise ultrasound images and videos before sharing",
+   "description": "How to anonymise ultrasound images, videos and DICOM files before sharing or teaching: remove names, IDs and dates, keep the measurements.",
+   "url": "https://justremovenames.com/guides/anonymise-ultrasound-images.html",
+   "image": "https://justremovenames.com/og-image.png",
+   "inLanguage": "en-GB",
+   "datePublished": "2026-12-09",
+   "dateModified": "2026-12-09",
+   "author": {
+    "@id": "https://justremovenames.com/#organization"
+   },
+   "publisher": {
+    "@id": "https://justremovenames.com/#organization"
+   },
+   "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": "https://justremovenames.com/guides/anonymise-ultrasound-images.html"
+   },
+   "audience": {
+    "@type": "Audience",
+    "audienceType": "Sonographers, radiographers, clinicians and educators"
+   }
+  },
+  {
+   "@type": "HowTo",
+   "@id": "https://justremovenames.com/guides/anonymise-ultrasound-images.html#howto",
+   "name": "How to anonymise ultrasound images and videos before sharing",
+   "description": "How to anonymise ultrasound images, videos and DICOM files before sharing or teaching: remove names, IDs and dates, keep the measurements.",
+   "inLanguage": "en-GB",
+   "step": [
+    {
+     "@type": "HowToStep",
+     "position": 1,
+     "name": "Add your files.",
+     "text": "Add your files. Open justremovenames.com and drop in images (JPG, PNG, HEIC), videos (MP4, MOV, WebM) or DICOM files, including cine loops. Several files can be added at once.",
+     "url": "https://justremovenames.com/guides/anonymise-ultrasound-images.html#step-1"
+    },
+    {
+     "@type": "HowToStep",
+     "position": 2,
+     "name": "Let it find the text.",
+     "text": "Let it find the text. The text finder reads the image and proposes black boxes over names, IDs and dates. For DICOM files, the patient details stored in the header are used only to help find the same text burned into the picture. They are never saved into the output.",
+     "url": "https://justremovenames.com/guides/anonymise-ultrasound-images.html#step-2"
+    },
+    {
+     "@type": "HowToStep",
+     "position": 3,
+     "name": "Review each proposed box.",
+     "text": "Review each proposed box. Open Found text to cover or uncover individual items. Use the Black box tool to draw over anything missed, and Cover bands to black out a whole strip at the top or bottom.",
+     "url": "https://justremovenames.com/guides/anonymise-ultrasound-images.html#step-3"
+    },
+    {
+     "@type": "HowToStep",
+     "position": 4,
+     "name": "Check videos through their length.",
+     "text": "Check videos through their length. Text on a clip can change or appear partway through. Play the clip with the preview and scrub through it before saving.",
+     "url": "https://justremovenames.com/guides/anonymise-ultrasound-images.html#step-4"
+    },
+    {
+     "@type": "HowToStep",
+     "position": 5,
+     "name": "Download or create a share link.",
+     "text": "Download or create a share link. Download saves clean copies straight away and uploads nothing. Create share link uploads only the anonymised copies and gives a link that expires after 15 days.",
+     "url": "https://justremovenames.com/guides/anonymise-ultrasound-images.html#step-5"
+    }
+   ]
+  },
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "Just Remove Names",
+     "item": "https://justremovenames.com/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "How to anonymise ultrasound images and videos before sharing",
+     "item": "https://justremovenames.com/guides/anonymise-ultrasound-images.html"
+    }
+   ]
+  }
+ ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site">
+  <div class="hd">
+    <a class="brand" href="../" aria-label="Just Remove Names, home"><svg class="mark" viewBox="0 0 34 34" aria-hidden="true" focusable="false"><rect x="1" y="1" width="32" height="32" rx="7" fill="none" stroke="#0B41CD" stroke-width="2"/><rect x="7" y="9" width="20" height="5" fill="#0B41CD"/><rect x="7" y="17" width="12" height="3" fill="#0B41CD" opacity=".45"/><rect x="7" y="23" width="16" height="3" fill="#0B41CD" opacity=".45"/></svg><span class="brand-name">Just Remove Names</span></a>
+    <span class="prod">Guides</span>
+    <div class="util">
+      <a class="contact" href="mailto:hello@justremovenames.com">Contact</a>
+      <a class="open" href="../">Open the tool</a>
+    </div>
+  </div>
+</header>
+<main id="main">
+<div class="guide-hero">
+<div class="guide">
+<nav class="crumb" aria-label="Breadcrumb"><a href="../">Just Remove Names</a> <span aria-hidden="true">/</span> <span>Guides</span></nav>
+  <h1>How to anonymise ultrasound images and videos before sharing</h1>
+  <p class="lead">A practical guide for sonographers, radiographers, clinicians and educators who want to share ultrasound images, cine loops or teaching cases without patient identifiers, while keeping the measurements and labels that make the case useful.</p>
+</div>
+</div>
+<div class="guide-body">
+<article class="guide">
+<h2>Two kinds of patient information in an ultrasound image</h2>
+  <p>An ultrasound image can carry patient information in two places, and they need different treatment.</p>
+  <ul>
+    <li><b>Burned-in annotations</b> are text drawn into the picture by the machine: the patient's name, ID, date of birth, the study date and time, the institution, and sometimes the operator. Anyone who can see the image can read them.</li>
+    <li><b>DICOM header data</b> is stored inside a DICOM file, separate from the pixels. It can include the patient's name, ID, birth date, accession number and more. It is not visible on the image, but it travels with the file.</li>
+  </ul>
+  <p>Saving a screenshot or exporting a JPEG removes the DICOM header, but it keeps everything burned into the picture. So the visible text still has to be dealt with.</p>
+
+  <h2>What to remove, and what to keep</h2>
+  <p>For teaching and social media, the aim is to remove anything that identifies the patient while keeping the clinical content:</p>
+  <ul>
+    <li><b>Remove:</b> patient names, hospital and patient numbers, dates of birth, scan dates and times, and institution names where your policy requires it.</li>
+    <li><b>Keep:</b> caliper measurements, Doppler values, gestational age, orientation markers and pathology labels such as "LT OVARY CYST".</li>
+  </ul>
+  <p>Removing measurements along with the identifiers makes a teaching case much less useful, so it is worth using a method that can tell the difference, and then checking the result yourself.</p>
+
+  <h2>Step by step with Just Remove Names</h2>
+  <p><a href="../">Just Remove Names</a> is a free, browser-only tool. It finds text on the image, covers names, IDs and dates with black boxes and leaves measurements and labels in place. Files are processed on your own device.</p>
+  <ol class="howto">
+    <li id="step-1"><b>Add your files.</b> Open <a href="../">justremovenames.com</a> and drop in images (JPG, PNG, HEIC), videos (MP4, MOV, WebM) or DICOM files, including cine loops. Several files can be added at once.</li>
+    <li id="step-2"><b>Let it find the text.</b> The text finder reads the image and proposes black boxes over names, IDs and dates. For DICOM files, the patient details stored in the header are used only to help find the same text burned into the picture. They are never saved into the output.</li>
+    <li id="step-3"><b>Review each proposed box.</b> Open Found text to cover or uncover individual items. Use the Black box tool to draw over anything missed, and Cover bands to black out a whole strip at the top or bottom.</li>
+    <li id="step-4"><b>Check videos through their length.</b> Text on a clip can change or appear partway through. Play the clip with the preview and scrub through it before saving.</li>
+    <li id="step-5"><b>Download or create a share link.</b> Download saves clean copies straight away and uploads nothing. Create share link uploads only the anonymised copies and gives a link that expires after 15 days.</li>
+  </ol>
+
+  <h2>Output files and hidden metadata</h2>
+  <p>Each image is redrawn from its pixels and saved as a new JPEG with a random file name, such as <code>scan-3fa91c.jpg</code>. Videos are saved as MP4, or as a GIF if you choose. Because the output is rebuilt from pixels, the original file's metadata and any DICOM header data are not carried into it. Some compressed DICOM formats cannot be decoded in a browser; in that case, export the image as JPEG or as uncompressed DICOM from the machine or PACS and load that instead.</p>
+  <p>The black boxes are permanent in the saved copy: they replace the original pixels. Keep your original files wherever you normally store clinical images.</p>
+
+  <h2>Before you share: consent and local policy</h2>
+  <p>Removing identifiers is only part of preparing an image for sharing. Follow your employer's policy on the use of clinical images, and make sure you have whatever patient consent your organisation and professional body require for teaching or publication. Unusual findings, rare anatomy or accompanying text in a post can sometimes identify a patient even when the image itself is anonymised.</p>
+
+  <h2>Checklist</h2>
+  <ul>
+    <li>Every name, ID and date is covered, including in corners and on the sides.</li>
+    <li>Measurements and pathology labels are still readable.</li>
+    <li>Videos and cine loops have been checked from start to finish.</li>
+    <li>You are sharing the downloaded copy, not the original file.</li>
+    <li>Consent and local policy have been followed.</li>
+  </ul>
+
+  <div class="cta">
+    <a class="btn-o" href="../">Open Just Remove Names</a>
+    <a class="btn-link" href="remove-name-from-baby-scan.html">For parents: removing your name from a baby scan photo</a>
+  </div>
+</article>
+</div>
+</main>
+<footer class="sitefoot">
+  <div class="in">
+    <span>Just Remove Names. Check every image by eye before you post.</span>
+    <a href="mailto:hello@justremovenames.com">hello@justremovenames.com</a>
+    <nav aria-label="Guides">
+      <a href="../">Open the tool</a>
+      <a href="anonymise-ultrasound-images.html" class="here" aria-current="page">Ultrasound guide</a>
+      <a href="remove-name-from-baby-scan.html">Baby scan guide</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
