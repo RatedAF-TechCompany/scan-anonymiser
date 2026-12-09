@@ -40,11 +40,13 @@
     if (panel) return panel;
     const st = el('style'); st.textContent = css; document.head.appendChild(st);
     panel = el('section', 'jrn-share'); panel.hidden = true; panel.setAttribute('aria-live', 'polite'); panel.setAttribute('aria-label', 'Share link');
-    document.body.appendChild(panel);
+    // v9: sits inline in the page (the #jrn-share-mount at the top of the main column, on both the review and the start page) instead of floating over it; falls back to the page body
+    (document.getElementById('jrn-share-mount') || document.body).appendChild(panel);
     return panel;
   }
   function frame(title) {
     const p = ensurePanel(); p.textContent = ''; p.hidden = false;
+    if (p.parentNode !== document.body && p.scrollIntoView) { try { p.scrollIntoView({block: 'nearest'}); } catch (e) {} }
     const head = el('div', 'jrn-share-head'); head.appendChild(el('p', 'jrn-share-title', title));
     const x = el('button', 'jrn-share-x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.onclick = () => { p.hidden = true; };
     head.appendChild(x); p.appendChild(head); return p;
