@@ -564,6 +564,55 @@ body .jrn-share{scroll-margin-bottom:calc(var(--dock-h) + 24px);scroll-margin-to
 #jrn-share-mount:empty,#jrn-share-mount:not(:has(.jrn-share:not([hidden]))){display:none}
 body:not(.has-images) #jrn-share-mount{margin-bottom:0}
 
+/* ---------- v9b: Download + Create share link side by side ---------- */
+.dock-btns{display:flex;gap:12px;min-width:0}
+.dock-btns>button{flex:1 1 0;min-width:0;width:auto}
+button.sec2{min-height:56px;font-size:1.0625rem;font-weight:400;color:var(--blue);background:#fff;border:1px solid var(--blue);border-radius:0;padding:0 18px;white-space:nowrap}
+button.sec2[aria-busy=true]{cursor:progress;color:var(--blue);border-color:var(--blue);background:var(--tint)}
+.restart{display:none;padding:0;border:0;background:none;min-height:44px;margin-top:4px}
+body.has-images .restart{display:inline-flex}
+@media (hover:hover){.restart:not(:disabled):hover{background:none;text-decoration:underline;text-underline-offset:4px}}
+#jrn-share-mount{margin-top:0}
+#jrn-share-slot:has(.jrn-share:not([hidden])) .jrn-share-note{display:none}
+@media (max-width:519px){
+  :root{--dock-h:calc(32px + 56px * 2 + 12px)}
+  .dock-btns{flex-direction:column}
+  .dock-btns>button{flex:none;width:100%}
+}
+
+/* ---------- v9c: minimalist landing + info dialog ---------- */
+.util-btn{font:inherit;font-size:.9375rem;color:var(--body);background:none;border:0;padding:0;min-height:44px;cursor:pointer}
+@media (hover:hover){.util-btn:hover{background:none;color:var(--blue)}}
+.info-row{display:flex;justify-content:center;margin-top:28px}
+body.has-images .info-row{display:none}
+.info-btn{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 6px;border:0;background:none;color:var(--blue);font-size:.9375rem}
+@media (hover:hover){.info-btn:hover{background:none;text-decoration:underline;text-underline-offset:4px}}
+.info-i{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:1px solid var(--blue);border-radius:50%;font-size:.8125rem;font-style:italic;font-family:Georgia,"Times New Roman",serif;line-height:1;padding-bottom:1px}
+.steps{margin-top:72px}
+html.dlg-open{overflow:hidden}
+.info-dlg{width:min(720px,calc(100vw - 32px));max-height:min(86vh,900px);padding:0;border:0;border-radius:16px;color:var(--ink);background:#fff;box-shadow:0 24px 64px rgb(26 26 26 / .22)}
+.info-dlg::backdrop{background:rgb(26 26 26 / .38)}
+.dlg-in{max-height:min(86vh,900px);overflow:auto;padding:28px 32px 36px;-webkit-overflow-scrolling:touch}
+.dlg-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:8px}
+.dlg-head h2{font-size:1.75rem;font-weight:300;letter-spacing:-.02em}
+.dlg-x{width:48px;height:48px;min-width:48px;padding:0;border:0;background:none;color:var(--grey);font-size:1.75rem;line-height:1}
+@media (hover:hover){.dlg-x:hover{background:var(--tint);color:var(--blue)}}
+.dlg-sec{padding-top:20px}
+.dlg-sec+.dlg-sec{margin-top:28px;border-top:1px solid var(--hair);padding-top:28px}
+.dlg-sec>h3{font-size:1.375rem;font-weight:300;letter-spacing:-.015em;margin:0 0 16px;color:var(--ink)}
+.info-dlg .demo{padding:16px}
+.info-dlg .klist{margin-top:20px}
+.info-dlg .notes{grid-template-columns:minmax(0,1fr);gap:14px;font-size:.9375rem;line-height:1.6}
+@media (max-width:600px){.dlg-in{padding:20px 20px 28px}.info-dlg{border-radius:16px}}
+@media (max-width:860px){.util .util-btn{display:none}}
+.info-dlg .scan{max-height:300px;aspect-ratio:16/9;margin:0 auto}
+@media (max-width:600px){.info-dlg .scan{max-height:220px;aspect-ratio:4/3}}
+body.has-images .totop{display:none}
+.dlg-head{position:sticky;top:-28px;z-index:2;background:#fff;margin:-28px -32px 8px;padding:20px 32px 8px}
+@media (max-width:600px){.dlg-head{top:-20px;margin:-20px -20px 8px;padding:14px 20px 6px}}
+.info-dlg.about-only #dlgCovered{display:none}
+.info-dlg.about-only #dlgAbout{border-top:0;margin-top:0;padding-top:12px}
+
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important;transition-delay:0s!important;scroll-behavior:auto!important}
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
@@ -599,26 +648,20 @@ body:not(.has-images) #jrn-share-mount{margin-bottom:0}
     <a class="brand" href="./" aria-label="Just Remove Names, home"><svg class="mark" viewBox="0 0 34 34" aria-hidden="true" focusable="false"><rect x="1" y="1" width="32" height="32" rx="7" fill="none" stroke="#0B41CD" stroke-width="2"/><rect x="7" y="9" width="20" height="5" fill="#0B41CD"/><rect x="7" y="17" width="12" height="3" fill="#0B41CD" opacity=".45"/><rect x="7" y="23" width="16" height="3" fill="#0B41CD" opacity=".45"/></svg><span class="brand-name">Just Remove Names</span></a>
     <span class="prod">Scan Anonymiser</span>
     <div class="util">
-      <a href="#privacy">Privacy</a>
+      <button type="button" class="util-btn" data-info="about">About &amp; privacy</button>
       <a href="mailto:hello@justremovenames.com">Contact</a>
       <span class="vr" aria-hidden="true"></span>
       <span class="lock" title="Scans are anonymised inside this browser. Names and dates are removed on your device before anything leaves it. Share links hold only the anonymised copies and expire in 15 days."><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-lock"/></svg><span>Anonymised on your device</span></span>
     </div>
   </div>
-  <nav class="hd row2" aria-label="Sections">
-    <a href="#drop">Anonymise</a>
-    <a href="#covered">What is covered</a>
-    <a href="#how">How it works</a>
-    <a href="#sharing">Share links</a>
-    <a href="#privacy">Privacy</a>
-  </nav>
 </header>
 
 <div class="wrap">
 <div class="titleblock">
   <h1 class="hero-h">Just Remove Names</h1>
   <h1 id="title">Hide patient details</h1>
-  <p class="sub" id="sub">Anonymise ultrasound scans and videos on your own device. Names, IDs and dates are covered with black boxes, while measurements and labels stay exactly where they were. Nothing is uploaded unless you choose to make a share link.</p>
+  <button type="button" class="btn-link restart" id="bStartAgain">Start again with new scans</button>
+  <p class="sub" id="sub">Black out names and dates on your scans, right on your device.</p>
   <div class="hero-cta">
     <button type="button" class="btn-o" id="heroPick">Choose scans</button>
     <a class="btn-link" href="#how">See how it works</a>
@@ -626,12 +669,11 @@ body:not(.has-images) #jrn-share-mount{margin-bottom:0}
 </div>
 
 <main>
-  <div id="jrn-share-mount"></div>
   <div id="drop" class="reveal" tabindex="0" role="button" aria-label="Add scans: images (JPG, PNG, WebP, HEIC), videos (MP4, MOV, WebM) or DICOM, including cine loops" aria-describedby="sub" title="Add scans: images, videos (MP4, MOV, WebM) or DICOM">
     <svg class="ic up" aria-hidden="true" focusable="false"><use href="#i-upload"/></svg>
     <span class="dz-title">Drop your scans here</span>
     <span class="dz-or" aria-hidden="true">Choose files</span>
-    <span class="dz-fmt" aria-hidden="true">JPG <i>/</i> PNG <i>/</i> WebP <i>/</i> HEIC <i>/</i> MP4 <i>/</i> MOV <i>/</i> WebM <i>/</i> DICOM<br>Several files at once is fine</span>
+    <span class="dz-fmt" aria-hidden="true">JPG <i>/</i> PNG <i>/</i> HEIC <i>/</i> MP4 <i>/</i> MOV <i>/</i> DICOM</span>
     <input id="file" type="file" multiple accept="image/*,video/*,.mp4,.m4v,.mov,.webm,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
   </div>
   <div class="group">
@@ -678,7 +720,7 @@ body:not(.has-images) #jrn-share-mount{margin-bottom:0}
     <button id="bAnnDel" aria-label="Delete" title="Delete this label or arrow"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
   </div>
   <div id="status" aria-live="polite"></div>
-  <div id="jrn-share-slot"><p class="jrn-share-note"><b>Share link.</b> Saving also makes a link. Anyone who has it can download the anonymised files for 15 days, then it stops working.</p></div>
+  <div id="jrn-share-slot"><div id="jrn-share-mount"></div></div>
 </main>
 
 <aside aria-label="Settings">
@@ -739,59 +781,57 @@ body:not(.has-images) #jrn-share-mount{margin-bottom:0}
   </details>
 </aside>
 
-<section class="sect" id="covered" aria-labelledby="coveredH">
-  <div class="split">
-    <div class="demo" aria-hidden="true">
-      <div class="scan">
-        <span class="lbl t1"><span class="k">PATIENT</span><span class="bar w1">JANE ROWANTREE</span></span>
-        <span class="lbl t2"><span class="k">ID</span><span class="bar w2">00482915</span></span>
-        <span class="lbl t3"><span class="k">DATE</span><span class="bar w3">14/03/2026</span></span>
-        <span class="fan"></span>
-        <span class="cal">D1 2.31 cm</span>
-        <span class="cal2">D2 1.84 cm</span>
-        <span class="path">LT OVARY CYST</span>
-        <span class="ga">GA 20w4d</span>
-      </div>
-      <div class="legend2"><span><i></i>Covered</span><span><i class="kp"></i>Kept</span></div>
-    </div>
-    <div class="txt">
-      <h2 id="coveredH">Names and dates go. Measurements stay.</h2>
-      <p>Everything that could identify a patient is found and covered. Everything a colleague needs to read the scan is left exactly as it was.</p>
-      <div class="klist">
-        <div class="gone"><h3>Covered</h3><ul><li>Patient names</li><li>IDs and numbers</li><li>Dates and times</li></ul></div>
-        <div><h3>Kept</h3><ul><li>Caliper measurements</li><li>Pathology labels</li><li>The scan itself</li></ul></div>
-      </div>
-      <button type="button" class="btn-o" id="pick2">Try it with a scan</button>
-    </div>
-  </div>
-</section>
+<div class="info-row" id="infoRow">
+  <button type="button" class="info-btn" data-info="covered" aria-haspopup="dialog" aria-expanded="false" aria-controls="infoDlg"><span class="info-i" aria-hidden="true">i</span><span>What gets covered?</span></button>
+</div>
 
 <section class="steps" id="how" aria-labelledby="stepsH">
   <h2 id="stepsH">How it works</h2>
   <ol>
     <li><span class="n">Step 1</span><b>Drop it in</b><p>Photos, videos or DICOM. It opens right here in your browser.</p></li>
     <li><span class="n">Step 2</span><b>Check the black boxes</b><p>Names, IDs and dates are found and covered. Tap to add or remove any.</p></li>
-    <li><span class="n">Step 3</span><b>Save or share</b><p>Download clean copies, or get a link that expires after 15 days.</p></li>
+    <li><span class="n">Step 3</span><b>Save or share</b><p>Download clean copies, or tap Create share link for a link that expires after 15 days.</p></li>
   </ol>
 </section>
 
-<section class="share-band" id="sharing" aria-labelledby="shareH">
-  <div>
-    <h2 id="shareH">A link that cleans up after itself</h2>
-    <p>When you save, you also get a link to the anonymised files. Send it to anyone and they can download them. It stops working after 15 days and you can delete it sooner.</p>
-  </div>
-  <div class="big" aria-hidden="true">15<small>days, then it is gone</small></div>
-</section>
-
-<footer class="notesfoot" id="privacy">
-  <ul class="notes">
+<dialog class="info-dlg" id="infoDlg" aria-labelledby="infoTitle">
+  <div class="dlg-in">
+    <div class="dlg-head">
+      <h2 id="infoTitle">Good to know</h2>
+      <button type="button" class="dlg-x" id="infoClose" aria-label="Close">×</button>
+    </div>
+    <section class="dlg-sec" id="dlgCovered" aria-labelledby="coveredH">
+      <h3 id="coveredH">Names and dates go. Measurements stay.</h3>
+      <div class="demo" aria-hidden="true">
+        <div class="scan">
+          <span class="lbl t1"><span class="k">PATIENT</span><span class="bar w1">JANE ROWANTREE</span></span>
+          <span class="lbl t2"><span class="k">ID</span><span class="bar w2">00482915</span></span>
+          <span class="lbl t3"><span class="k">DATE</span><span class="bar w3">14/03/2026</span></span>
+          <span class="fan"></span>
+          <span class="cal">D1 2.31 cm</span>
+          <span class="cal2">D2 1.84 cm</span>
+          <span class="path">LT OVARY CYST</span>
+          <span class="ga">GA 20w4d</span>
+        </div>
+        <div class="legend2"><span><i></i>Covered</span><span><i class="kp"></i>Kept</span></div>
+      </div>
+      <div class="klist">
+        <div class="gone"><h3>Covered</h3><ul><li>Patient names</li><li>IDs and numbers</li><li>Dates and times</li></ul></div>
+        <div><h3>Kept</h3><ul><li>Caliper measurements</li><li>Pathology labels</li><li>The scan itself</li></ul></div>
+      </div>
+    </section>
+    <section class="dlg-sec" id="dlgAbout" aria-labelledby="aboutH">
+      <h3 id="aboutH">Privacy and share links</h3>
+      <ul class="notes">
     <li><b>Check every image by eye.</b> The finder can miss names in odd places, handwriting and reflections.</li>
     <li><b>Metadata removed.</b> Each image is redrawn from pixels and saved as a new JPEG, MP4 or GIF with a random name, like <code>scan-3fa91c.jpg</code>. DICOM tags are read only to find the patient's details in the picture, and are never saved.</li>
     <li><b>Works offline.</b> Once opened, the app can be installed and used without a connection.</li>
     <li><b>Irreversible.</b> Black areas replace the original pixels. Cropping discards the rest.</li>
-    <li><b>Stays on your device.</b> Names and dates are removed on your device before anything leaves it. Share links expire in 15 days.</li>
+    <li><b>Stays on your device.</b> Names and dates are removed on your device before anything leaves it. Nothing is uploaded unless you tap Create share link, and share links expire in 15 days.</li>
   </ul>
-</footer>
+    </section>
+  </div>
+</dialog>
 </div><!-- /.wrap -->
 
 <footer class="sitefoot">
@@ -805,13 +845,15 @@ body:not(.has-images) #jrn-share-mount{margin-bottom:0}
 
 <div id="dock">
   <div class="dock-in">
+    <div class="dock-btns">
     <button id="bDownload" class="pri" disabled hidden>
       <span class="swap">
         <span class="a"><span id="bDownloadLbl">Download images</span></span>
         <span class="b" aria-hidden="true"><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg> Downloaded</span>
       </span>
     </button>
-    <p class="dock-note">Metadata stripped. Files are saved with random names.</p>
+    <button id="bShareLink" class="sec2" type="button" disabled hidden><span id="bShareLbl">Create share link</span></button>
+    </div>
   </div>
 </div>
 
@@ -828,6 +870,19 @@ body:not(.has-images) #jrn-share-mount{margin-bottom:0}
   var t=document.getElementById('toTop');
   function upd(){t.classList.toggle('show',(window.pageYOffset||document.documentElement.scrollTop)>480);}
   addEventListener('scroll',upd,{passive:true}); upd();
+  // info dialog ("What gets covered?", "About & privacy")
+  var dlg=document.getElementById('infoDlg'), opener=null, btns=[].slice.call(document.querySelectorAll('[data-info]'));
+  function setExp(v){btns.forEach(function(b){b.setAttribute('aria-expanded',v?'true':'false');});}
+  function openInfo(b){
+    opener=b; if(dlg.showModal) dlg.showModal(); else dlg.setAttribute('open','');
+    setExp(true); document.documentElement.classList.add('dlg-open');
+    dlg.classList.toggle('about-only',b.getAttribute('data-info')==='about');
+    dlg.querySelector('.dlg-in').scrollTop=0;
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){openInfo(b);});});
+  document.getElementById('infoClose').addEventListener('click',function(){dlg.close();});
+  dlg.addEventListener('click',function(e){ if(e.target===dlg){ var r=dlg.getBoundingClientRect(); if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) dlg.close(); } });
+  dlg.addEventListener('close',function(){ setExp(false); document.documentElement.classList.remove('dlg-open'); if(opener) opener.focus(); });
   t.addEventListener('click',function(e){e.preventDefault();window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});});
 })();
 </script>
@@ -866,7 +921,11 @@ function tapStart(name, ev) {           // call the returned fn once the visible
 
 // ---------- state ----------
 const state = { images: [], pending: [], sel: -1, mode: 'box', preview: false, global: { boxes: [], crop: null }, annSel: null };
-let downloadBusy = false, exportUrls = [];
+let downloadBusy = false, exportUrls = [], outCache = null, shareBusy = false;
+function shareLinkReady() {
+  if (!window.JRNShare || !JRNShare.doneFor || !outCache || outCache.sig !== layoutSig()) return false;
+  return JRNShare.doneFor(outCache.files);
+}
 let uid = 0;
 const cur = () => state.images[state.sel];
 const layoutOf = img => img.own ? img.own : { bands: settings.bands, boxes: state.global.boxes, crop: state.global.crop, _global: true };
@@ -1867,13 +1926,16 @@ function renderChrome() {
   dock.hidden = !n;
   $('bDownload').hidden = !n;
   $('bDownload').disabled = !n || !!downloadBusy;
+  $('bShareLink').hidden = !n; $('bShareLink').disabled = !n || shareBusy || !!downloadBusy;
+  const sl = $('bShareLbl'); if (sl && !shareBusy) sl.textContent = shareLinkReady() ? 'Show share link' : 'Create share link';
   const nv = state.images.filter(isVid).length;
   $('title').textContent = !n ? 'Hide patient details' : !nv ? 'Review images' : nv === n ? (n === 1 ? 'Review video' : 'Review videos') : 'Review files';
   $('imgCount').textContent = !n ? '' : !nv ? `${n} ${n === 1 ? 'image' : 'images'}` : nv === n ? `${n} ${n === 1 ? 'video' : 'videos'}` : `${n} files`;
   if (!downloadBusy) setDownloadLabel();
 }
 function setDownloadLabel() {
-  const lbl = $('bDownloadLbl'), n = state.images.length;
+  const lbl = $('bDownloadLbl'); if (lbl) lbl.textContent = 'Download'; return;
+  const n = state.images.length;
   const nv = state.images.filter(isVid).length;
   if (lbl) lbl.textContent = nv ? (n === 1 ? (useGif(state.images[0]) ? 'Download GIF' : 'Download video') : `Download ${n} files`) : n > 1 ? `Download ${n} images` : n === 1 ? 'Download image' : 'Download images';
 }
@@ -2207,7 +2269,8 @@ function resetApp() {
   ocrQueue.length = 0;
   pause(); state.images.forEach(disposeItem); ready = null;
   state.images = []; state.pending = []; state.sel = -1; state.mode = 'box'; state.preview = false;
-  state.global = { boxes: [], crop: null }; state.annSel = null; hist.length = 0;
+  state.global = { boxes: [], crop: null }; state.annSel = null; hist.length = 0; outCache = null;
+  if (window.JRNShare && JRNShare.reset) JRNShare.reset();
   loadErrors = ''; lastSelId = null; drag = null; panMode = false;
   document.body.classList.remove('has-images', 'focus-stage');
   if (appEl) appEl.inert = false; if (dock) dock.inert = false;
@@ -2222,6 +2285,7 @@ async function downloadAll(e) {
   const btn = $('bDownload'), lbl = $('bDownloadLbl');
   if (!state.images.length || downloadBusy) { done(); return; }
   if (ready && ready.sig === layoutSig()) { done(); downloadBusy = true; btn.disabled = true; await deliver(ready.files, ready.sig, true); return; }
+  if (outCache && outCache.sig === layoutSig()) { done(); downloadBusy = true; btn.disabled = true; await deliver(outCache.files, outCache.sig, false); return; }
   ready = null; downloadBusy = true; btn.disabled = true;
   const n = state.images.length, nv = state.images.filter(isVid).length;
   if (lbl) lbl.textContent = n === 1 ? 'Preparing…' : `Preparing ${n}…`;
@@ -2239,8 +2303,7 @@ async function downloadAll(e) {
         if (lbl) lbl.textContent = `Preparing ${i + 1} of ${n}…`;
       }
     }
-    window.__lastFiles = files;
-    document.dispatchEvent(new CustomEvent('jrn:outputs-ready', {detail: {files, anonymised: true}}));
+    window.__lastFiles = files; outCache = {sig, files};
     await deliver(files, sig, false);
   } catch (err) {
     console.error(err);
@@ -2258,7 +2321,7 @@ async function deliver(files, sig, secondTap) {
       if (err && err.name === 'AbortError') { ready = {sig, files}; restoreDownloadBtn(); return; }   // share sheet cancelled: stay put, keep the files
       if (err && err.name === 'NotAllowedError' && !secondTap) {                                       // the encode took longer than the tap allows: one more tap
         ready = {sig, files}; downloadBusy = false; btn.disabled = false;
-        if (lbl) lbl.textContent = n === 1 ? (/^video/.test(files[0].type) ? 'Save video' : files[0].type === 'image/gif' ? 'Save GIF' : 'Save image') : `Save ${n} files`;
+        if (lbl) lbl.textContent = 'Download';
         return;
       }
       await triggerDownloads(files);                                                                   // share failed for another reason
@@ -2267,11 +2330,40 @@ async function deliver(files, sig, secondTap) {
     await triggerDownloads(files);
   }
   ready = null;
-  flashOk(btn, 900);
-  await new Promise(r => setTimeout(r, reduced.matches ? 80 : 700));          // let downloads start before revoking blob URLs
-  resetApp();
+  restoreDownloadBtn(); renderChrome();
+  flashOk(btn, 1600);   // v9b: stay on the review screen so a share link can still be made
 }
 $('bDownload').onclick = downloadAll;
+// v9b: Create share link. Makes (or reuses) the same anonymised outputs as Download, then hands them to share.js.
+async function makeOutputs(lbl, verb) {
+  const sig = layoutSig();
+  if (outCache && outCache.sig === sig) return outCache;
+  const n = state.images.length, files = [];
+  for (let i = 0; i < n; i++) {
+    const img = state.images[i];
+    if (isVid(img)) { const gif = useGif(img); files.push(await (gif ? encodeGif : encodeVideo)(img, p => { lbl.textContent = `${verb} ${Math.round(p * 100)}%`; })); }
+    else files.push(new File([await toJpeg(renderOutput(img))], img.outName, {type: 'image/jpeg', lastModified: 0}));
+  }
+  window.__lastFiles = files; outCache = {sig, files}; return outCache;
+}
+async function createShareLink() {
+  const btn = $('bShareLink'), lbl = $('bShareLbl');
+  if (!state.images.length || shareBusy || downloadBusy || !window.JRNShare) return;
+  if (shareLinkReady()) { JRNShare.request(outCache.files, {anonymised: true}); return; }   // already made for this batch: just show it
+  shareBusy = true; btn.disabled = true; btn.setAttribute('aria-busy', 'true'); lbl.textContent = 'Creating link…';
+  try {
+    const out = await makeOutputs(lbl, 'Creating link…');
+    lbl.textContent = 'Creating link…';
+    const res = await JRNShare.request(out.files, {anonymised: true});
+    lbl.textContent = res ? 'Show share link' : 'Create share link';
+  } catch (err) {
+    console.error(err); lbl.textContent = 'Create share link';
+    loadErrors = `<div class="alert b load">Couldn't prepare the files for a link: ${esc(err && err.message || err)}. Try again.</div>`; renderStatus();
+  } finally { shareBusy = false; btn.removeAttribute('aria-busy'); btn.disabled = !state.images.length || !!downloadBusy; }
+}
+$('bShareLink').onclick = createShareLink;
+$('bStartAgain').onclick = () => { resetApp(); window.scrollTo(0, 0); };
+document.addEventListener('jrn:share-ready', () => { const sl = $('bShareLbl'); if (sl && !shareBusy) sl.textContent = shareLinkReady() ? 'Show share link' : 'Create share link'; });
 
 document.addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,select,textarea')) return;

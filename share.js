@@ -1,17 +1,18 @@
 /* Just Remove Names: share links.
    After the app has made the anonymised outputs, this uploads ONLY those outputs to share.justremovenames.com
    and shows a link anyone can open to download them. Links and files are deleted automatically after 15 days.
-   Hook (one line in the page, right after the outputs are made):
-     document.dispatchEvent(new CustomEvent('jrn:outputs-ready', {detail: {files, anonymised: true}}));
+   v9b: nothing is uploaded on download. A link is made only when the user taps "Create share link", which calls
+     window.JRNShare.request(files, {anonymised: true})   or dispatches
+     document.dispatchEvent(new CustomEvent('jrn:share-request', {detail: {files, anonymised: true}}));
    files: array of File/Blob objects that are already anonymised (never the originals).
-   Also callable directly: window.JRNShare.share(files) -> Promise<{url, expiresAt}>. */
+   The same files array asked twice just shows the existing link again (no second upload). */
 (function () {
   'use strict';
   const API = (window.JRN_SHARE_API || 'https://share.justremovenames.com').replace(/\/$/, '');
   const TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime'];
   const MAX_FILES = 20, MAX_FILE = 50 * 1024 * 1024, MAX_SHARE = 100 * 1024 * 1024;
   const STORE = 'jrn-share-links';
-  const seen = new WeakSet();
+  const made = new WeakMap();   // files array -> link already made for it
   let panel = null, current = null, run = 0;
 
   const css = `
@@ -86,7 +87,7 @@
     del.onclick = async () => {
       del.disabled = true; del.textContent = 'Deleting…';
       try { const r = await fetch(`${API}/api/shares/${res.id}`, {method: 'DELETE', headers: {Authorization: 'Bearer ' + res.token}, mode: 'cors', credentials: 'omit', cache: 'no-store'});
-        if (!r.ok && r.status !== 404) throw new Error(); forget(res.id); frame('Link deleted').appendChild(el('p', 'jrn-share-msg', 'The files were removed from the server.'));
+        if (!r.ok && r.status !== 404) throw new Error(); forget(res.id); if (current === res) current = null; if (res.files) made.delete(res.files); frame('Link deleted').appendChild(el('p', 'jrn-share-msg', 'The files were removed from the server.'));
       } catch { del.disabled = false; del.textContent = 'Could not delete. Try again'; }
     };
     p.appendChild(del);
@@ -112,7 +113,7 @@
     const big = files.find(f => f.size > MAX_FILE), total = files.reduce((a, f) => a + f.size, 0);
     if (big) { showError(`${big.name || 'A file'} is ${mb(big.size)}. Share links take files up to ${MAX_FILE / 1048576} MB each.`); return null; }
     if (total > MAX_SHARE) { showError(`These files add up to ${mb(total)}. A share link holds up to ${MAX_SHARE / 1048576} MB.`); return null; }
-    const retry = () => share(files);
+    const retry = () => share(input);   // key the cache by the caller's array, so a later tap shows this link instead of uploading again
     try {
       showProgress(0, `Uploading ${files.length === 1 ? '1 anonymised file' : files.length + ' anonymised files'} (${mb(total)})`);
       const meta = await api('/api/shares', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -133,9 +134,9 @@
         }
       }
       const done = await api(`/api/shares/${meta.id}/complete`, {method: 'POST', headers: auth});
-      const res = {id: meta.id, token: meta.token, url: done.url, expiresAt: done.expiresAt, count: files.length};
+      const res = {id: meta.id, token: meta.token, url: done.url, expiresAt: done.expiresAt, count: files.length, files: input};
       if (my !== run) return null;
-      current = res; remember(res); showLink(res);
+      current = res; remember(res); try { made.set(input, res); } catch {} showLink(res);
       document.dispatchEvent(new CustomEvent('jrn:share-ready', {detail: {url: res.url, expiresAt: res.expiresAt}}));
       return {url: res.url, expiresAt: res.expiresAt};
     } catch (e) {
@@ -144,10 +145,18 @@
     }
   }
 
-  document.addEventListener('jrn:outputs-ready', e => {
-    const d = e && e.detail; if (!d || d.anonymised !== true || !d.files) return;   // only outputs the app marks as anonymised
-    if (typeof d.files === 'object' && seen.has(d.files)) return; try { seen.add(d.files); } catch {}
-    share(d.files);
-  });
-  window.JRNShare = {share, get current() { return current ? {url: current.url, expiresAt: current.expiresAt} : null; }, API};
+  let inflight = null;
+  // Only outputs the app marks as anonymised. Same batch again: show the link already made instead of uploading again.
+  function request(files, opts) {
+    if (!files || !opts || opts.anonymised !== true) return Promise.resolve(null);
+    const prev = typeof files === 'object' ? made.get(files) : null;
+    if (prev && Date.parse(prev.expiresAt) > Date.now()) { showLink(prev); return Promise.resolve({url: prev.url, expiresAt: prev.expiresAt}); }
+    if (inflight && inflight.files === files) return inflight.p;
+    const p = share(files).finally(() => { if (inflight && inflight.p === p) inflight = null; });
+    inflight = {files, p}; return p;
+  }
+  function reset() { run++; inflight = null; current = null; if (panel) { panel.hidden = true; panel.textContent = ''; } }
+  document.addEventListener('jrn:share-request', e => { const d = e && e.detail; if (d) request(d.files, {anonymised: d.anonymised}); });
+  const doneFor = files => { try { const r = files && made.get(files); return !!(r && Date.parse(r.expiresAt) > Date.now()); } catch { return false; } };
+  window.JRNShare = {request, reset, doneFor, get current() { return current ? {url: current.url, expiresAt: current.expiresAt} : null; }, API};
 })();
