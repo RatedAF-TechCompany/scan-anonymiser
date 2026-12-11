@@ -48,7 +48,7 @@
       for (const one of String(v || '').split('\\')) { const n = N(one); if (n.length >= 4 || (n.length >= 3 && /\d/.test(n) && src !== 'StudyID')) add('ID', n, src); }
     for (const [src, v] of [['PatientBirthDate', tags.PatientBirthDate], ['StudyDate', tags.StudyDate], ['SeriesDate', tags.SeriesDate], ['AcquisitionDate', tags.AcquisitionDate], ['ContentDate', tags.ContentDate]])
       for (const s of dateVariants(v)) add('DATE', s, src);
-    for (const [src, v] of [['InstitutionName', tags.InstitutionName], ['InstitutionalDepartmentName', tags.InstitutionalDepartmentName], ['StationName', tags.StationName]]) {
+    for (const [src, v] of [['InstitutionName', tags.InstitutionName], ['InstitutionalDepartmentName', tags.InstitutionalDepartmentName]]) {   /* v10: StationName is the scanner's own name (e.g. VOLUSON-E10), not a clinic, so it is not searched for */
       const words = String(v || '').split(/[\s,\-\/\^]+/).map(N).filter(Boolean); if (!words.length) continue;
       const set = words.filter(w => w.length >= 2);
       add('FACILITY', words.join(''), src, {words: set});

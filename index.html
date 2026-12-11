@@ -1035,7 +1035,7 @@ footer.sitefoot nav.foot-guides a{color:var(--grey);font-size:.9375rem}
 (() => {
 const $ = id => document.getElementById(id);
 const BASE = new URL('vendor/', location.href).href;
-const DEFAULT_BANDS = {top:10, bottom:4, left:0, right:0};
+const DEFAULT_BANDS = {top:0, bottom:0, left:0, right:0};   // v10: no blanket bands; the text finder covers names, dates and IDs only
 const LS_KEY = 'scanAnonymiser.settings.v2';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -1048,6 +1048,8 @@ const settings = Object.assign({
   ocr: {auto:true, thorough:true, heur:true, sens:'normal'}
 }, (() => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { return {}; } })());
 settings.bands = Object.assign({...DEFAULT_BANDS}, settings.bands);
+if (!settings.v10 && settings.bands.top === 10 && settings.bands.bottom === 4 && !settings.bands.left && !settings.bands.right) settings.bands = {...DEFAULT_BANDS};   // old saved default
+settings.v10 = 1;
 settings.wm = Object.assign({on:false, text:'', corner:'br', size:3.5, opacity:70}, settings.wm);
 settings.ocr = Object.assign({auto:true, thorough:true, heur:true, sens:'normal'}, settings.ocr);
 settings.out = Object.assign({aspect: 'orig', fmt: 'mp4'}, settings.out);
@@ -1102,9 +1104,14 @@ function isCovered(img, r, rects) {
 }
 function assess(img) {
   const L = layoutOf(img), fixed = [...bandRects(L.bands), ...L.boxes], all = maskRects(img);
-  let outside = 0, uncovered = 0;
-  for (const d of img.dets) { if (d.keep) continue; if (!isCovered(img, d.raw, fixed)) outside++; if (!isCovered(img, d.raw, all)) uncovered++; }
-  return {outside, uncovered};
+  let outside = 0, uncovered = 0, unread = 0; const banded = bandRects(L.bands).length > 0;
+  for (const d of img.dets) {
+    if (d.keep) continue;
+    if (d.why === 'unread-mark' && !d.on) { unread++; continue; }              // v10: listed, switched off, to review
+    if (banded && !isCovered(img, d.raw, fixed)) outside++;
+    if (!isCovered(img, d.raw, all)) uncovered++;
+  }
+  return {outside, uncovered, unread};
 }
 
 // ---------- decoding ----------
@@ -1459,16 +1466,9 @@ function keepTok(tok) {
 const positiveKeep = sp => /^(MEAS|LABEL)$/.test(sp.cls) && String(sp.text).split(/\s+/).every(keepTok);
 function spansBase(t, words, weak) {
   const ctx = {W: t.w, H: t.h, inCone: r => inCone(t, r)};
-  if (t.safe) {   // weak reads outside the scan count too; every span that isn't clearly a readout or label is covered
-    // inside the scan the v6 classifier rules stay (labels such as 'LT OVARY CYST' are often half-read there); safe mode covers the header and footer bands and everything outside the scan
-    const outsideScan = r => !inCone(t, r) || r.y < 0.16 * t.h || r.y + r.h > 0.94 * t.h;
-    const all = [...words, ...weak.filter(w => !inCone(t, w))].map((w, i) => ({...w, _i: i}));
-    const sp = ScanClassifier.classify(all, ctx).filter(sp => /[A-Za-z0-9]{2}/.test(sp.text) || sp.redact)
-      .map(sp => sp.redact || positiveKeep(sp) || !outsideScan(sp) ? sp : {...sp, redact: true, strong: false, cls: /^(MEAS|LABEL)$/.test(sp.cls) ? 'TEXT' : sp.cls, why: 'safe'});
-    // a kept word right next to covered text on the same line ('Acc', 'DOB', 'ID') is covered too, unless it carries a number
-    const near = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5 * Math.min(a.h, b.h) && Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w) < 2 * Math.max(a.h, b.h);
-    return sp.map(a => a.redact || /\d/.test(a.text) || !outsideScan(a) || !sp.some(b => b.redact && near(a, b)) ? a : {...a, redact: true, strong: false, cls: 'TEXT', why: 'safe'});
-  }
+  // v10: video frames use the same name / date / ID rules as pictures. Everything outside the scan sector is treated like a banner:
+  // names, dates, IDs and name-like words are covered, readouts, settings and labels are never covered because of where they sit.
+  if (t.safe) ctx.zoneFn = r => (!inCone(t, r) || r.y < 0.16 * t.h || r.y + r.h > 0.94 * t.h) ? 'band' : 'sector';
   const ws = words.map((w, i) => ({...w, _i: i}));
   const spans = ScanClassifier.classify(ws, ctx).filter(sp => sp.redact || /[A-Za-z0-9]{2}/.test(sp.text));
   if (weak.length) {   // e.g. 'TEMA POLYCLINIC' printed over the scan grain reads at 40-70% confidence
@@ -1476,11 +1476,11 @@ function spansBase(t, words, weak) {
     for (const sp of ScanClassifier.classify(all, ctx)) {
       const hasWeak = sp.ws.some(w => w._i >= ws.length);
       if (hasWeak && sp.redact && sp.strong && (WEAK_OK.test(sp.cls) || (sp.cls === 'NAME' && (sp.whys || []).some(y => WEAK_WHY.test(y))))) spans.push({...sp, weakRead: true});
+      else if (hasWeak && !sp.redact && /^(MEAS|LABEL)$/.test(sp.cls) && /[A-Za-z0-9]{2}/.test(sp.text) && String(sp.text).split(/\s+/).every(keepTok)) spans.push({...sp, weakRead: true});   // a faint readout is still a readout: protects it from the unread-mark net
     }
   }
   return spans;
 }
-const protectedWord = tx => ScanClassifier.inKeep(tx) || (/\d/.test(tx) && ScanClassifier.classifyText(tx, 'sector').some(s => !s.redact && /^(MEAS|LABEL)$/.test(s.cls)));   // labels, and readouts with numbers
 function spansFor(t, words, weak) {   // v7: v6.1 rules (incl. video safe mode), then the DICOM file's own name, ID, dates and clinic, allowing OCR slips; weak reads count too
   let spans = spansBase(t, words, weak);
   if (t.tagTerms && t.tagTerms.length) {
@@ -1491,6 +1491,32 @@ function spansFor(t, words, weak) {   // v7: v6.1 rules (incl. video safe mode),
     }
   }
   return spans;
+}
+// v10: look at one 'unread' text-like mark on its own (single-line mode, enlarged), and decide what it is
+async function verifyMarks(img, heur, spans) {
+  const cand = heur.filter(h => h.verdict === undefined && !spans.some(o => overlap(pad(o, img), h) > 0.2 * h.w * h.h)).slice(0, 24);
+  if (!cand.length) return;
+  const w = await getWorker();
+  try {
+    await w.setParameters({tessedit_pageseg_mode: '7'});
+    for (const h of cand) {
+      const mx = Math.max(3, h.h * 0.25), my = h.h * 0.3, x = Math.max(0, h.x - mx), y = Math.max(0, h.y - my), cw = Math.min(img.w - x, h.w + 2 * mx), ch = Math.min(img.h - y, h.h + 2 * my);
+      const sc = Math.min(6, Math.max(2, 64 / Math.max(1, h.h))), c = document.createElement('canvas'); c.width = Math.max(8, Math.round(cw * sc)); c.height = Math.max(8, Math.round(ch * sc));
+      const cx = c.getContext('2d', {willReadFrequently: true}); cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high'; cx.drawImage(img.canvas, x, y, cw, ch, 0, 0, c.width, c.height);
+      const id = cx.getImageData(0, 0, c.width, c.height); PixelCore.thresholdForOcr(id.data, 'bright', 150); cx.putImageData(id, 0, 0);
+      const {data} = await w.recognize(c), text = String(data.text || '').replace(/\s+/g, ' ').trim();
+      h.read = text;
+      if (!/[A-Za-z0-9]{2}/.test(text) || data.confidence < 55) { if (h.w <= h.h * 1.4) h.verdict = 'keep'; continue; }   // unreadable: a lone glyph is left alone, anything longer follows the zone default
+      const sp = ScanClassifier.classifyText(text, 'band'), red = sp.find(q => q.redact);
+      if (red) { h.verdict = 'cover'; h.vcls = red.cls; } else h.verdict = 'keep';
+    }
+  } finally { try { await w.setParameters({tessedit_pageseg_mode: '11'}); } catch {} }
+  // a lone glyph sitting right behind a covered name on the same row is its trailing initial ('Hughes, David J'): cover it with the name
+  for (const h of heur) {
+    if (h.verdict !== 'keep' || h.w > h.h * 1.4) continue;
+    const near = spans.some(o => o.redact && (o.cls === 'NAME' || o.cls === 'TEXT') && Math.abs((o.y + o.h / 2) - (h.y + h.h / 2)) < h.h * 0.7 && h.x - (o.x + o.w) > -h.h * 0.3 && h.x - (o.x + o.w) < h.h * 1.2);
+    if (near) { h.verdict = 'cover'; h.vcls = 'NAME'; }
+  }
 }
 async function findText(img) {
   let ocrError = null, heurAll = [], spans = [];
@@ -1505,9 +1531,10 @@ async function findText(img) {
       spans = spansFor(img, words, weak); img.dets = buildDets(img, spans, heur); firstBoxes(img);   // boxes appear as each pass finishes
       img.progress = 0.12 + 0.88 * (k + 1) / n; live(img);
     }, {img, base: 0.12, span: 0.88});
+    if (heur.length && spans) { try { await verifyMarks(img, heur, spans); img.dets = buildDets(img, spans, heur); firstBoxes(img); live(img); } catch (e) { console.error(e); } }
   } catch (e) { ocrError = e; }
   if (ocrError) {
-    heur = heurAll; img.dets = buildDets(img, spans, heur); firstBoxes(img);
+    heur = heurAll; img.dets = buildDets(img, spans, heur, true); firstBoxes(img);
     img.ocrMsg = 'Text reader could not start (' + (ocrError.message || ocrError) + '). Used the simpler bright-mark detector instead.';
   }
 }
@@ -1595,7 +1622,7 @@ async function findTextVideo(img) {
       }
       nOcr++; lastOcr = t; prevSig = sig; img._cone = work._cone;
     }
-    if (why || fresh) { img.dets = buildDets(img, mergeTemporal(samples), settings.ocr.heur || ocrErr ? heurAll : []); firstBoxes(img); }
+    if (why || fresh) { img.dets = buildDets(img, mergeTemporal(samples), settings.ocr.heur || ocrErr ? heurAll : [], !!ocrErr); firstBoxes(img); }
     img.progress = (k + 1) / times.length; live(img);
   }
   img.ocrSamples = {sampled: times.length, read: nOcr, at: samples.map(a => [a.t, a.why])};
@@ -1608,15 +1635,41 @@ function firstBoxes(img) {
   const rec = perf.drops[perf.drops.length - 1];
   if (rec && rec.firstBoxesMs === undefined && img.dets.length) { rec.firstBoxesMs = -1; afterPaint(() => { rec.firstBoxesMs = since(rec.t0); }); }
 }
-function buildDets(img, spans, heur) {
-  // a lone redacted word often lost its trailing initial in OCR ('KWAME' of 'KWAME A.'): widen to the right, fail safe
-  const f = spans.map(x => (x.redact && /^(NAME|TEXT)$/.test(x.cls) && !/\s/.test(x.text || '') ? {...x, w: Math.min(img.w - x.x, x.w + x.h * 1.6)} : {...x}));
-  const hh = heur.filter(h => !f.some(o => overlap(pad(o, img), h) > 0.2 * h.w * h.h)).map(h => ({...h, redact: true, cls: 'MARK'}));
+function buildDets(img, spans, heur, failSafe) {
+  const keepR = spans.filter(x => !x.redact);
+  const sameLine = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5 * Math.min(a.h, b.h);
+  const rightLimit = x => { let lim = img.w; for (const k of keepR) if (sameLine(x, k) && k.x >= x.x + x.w - 1 && k.x < lim) lim = k.x; return lim; };
+  // a lone redacted word often lost its trailing initial in OCR ('KWAME' of 'KWAME A.'): widen to the right, but never over the next readout
+  // (and a multi-word name often loses a trailing middle initial the same way: 'HUGHES, DAVID' of 'HUGHES, DAVID J', so it gets a smaller extension)
+  const f = spans.map(x => (x.redact && /^(NAME|TEXT)$/.test(x.cls) ? {...x, w: Math.max(x.w, Math.min(img.w - x.x, x.w + x.h * (/\s/.test(x.text || '') ? (x.cls === 'NAME' ? 1.1 : 0) : 1.6), rightLimit(x) - x.x - x.h * 0.2))} : {...x}));
+  // text-like marks that no OCR read explains. v10: covered by default only in the header / footer strip, where patient banners live;
+  // elsewhere (depth scale, calipers, readout panels) they are listed switched off so a missed number is not blacked out by guesswork
+  const inStrip = h => (h.y + h.h / 2) < 0.16 * img.h || (h.y + h.h / 2) > 0.94 * img.h;
+  const hh = heur.filter(h => h.verdict !== 'keep' && !f.some(o => overlap(pad(o, img), h) > 0.2 * h.w * h.h)).map(h => h.verdict === 'cover'
+    ? ({...h, redact: true, cls: h.vcls || 'TEXT', text: h.read || h.text, why: 'reread', unread: false})
+    : ({...h, redact: true, cls: 'MARK', unread: !failSafe && !inStrip(h)}));
   const key = r => `${r.src}:${Math.round(r.x / img.w * 200)}:${Math.round(r.y / img.h * 200)}`;
   const user = new Map(img.dets.filter(d => d.user).map(d => [d.key, d.on]));
+  // a name box may grow by its padding, but only up to the middle of the gap to a neighbouring readout on the same line
+  const padClamp = (r, p) => {
+    if (!r.redact) return p;
+    let x0 = p.x, x1 = p.x + p.w;
+    for (const k of keepR) {
+      if (!sameLine(r, k) || overlap(r, k) > 0) continue;
+      if (k.x >= r.x + r.w) x1 = Math.min(x1, Math.max(r.x + r.w, (r.x + r.w + k.x) / 2));
+      else if (k.x + k.w <= r.x) x0 = Math.max(x0, Math.min(r.x, (k.x + k.w + r.x) / 2));
+    }
+    let y0 = p.y, y1 = p.y + p.h;   // and the same between lines: never reach into a readout on the line above or below
+    for (const k of keepR) {
+      if (overlap(r, k) > 0 || Math.min(r.x + r.w, k.x + k.w) - Math.max(r.x, k.x) <= 0) continue;
+      if (k.y >= r.y + r.h - 1) y1 = Math.min(y1, Math.max(r.y + r.h, (r.y + r.h + k.y) / 2));
+      else if (k.y + k.h <= r.y + 1) y0 = Math.max(y0, Math.min(r.y, (k.y + k.h + r.y) / 2));
+    }
+    return {x: x0, y: y0, w: x1 - x0, h: y1 - y0};
+  };
   return [...f.map(x => ({...x, src: 'ocr'})), ...hh].map(r => {
-    const p = pad(r, img), k = key(r), keep = !r.redact;
-    return {id: ++uid, key: k, src: r.src, text: r.text, conf: r.conf, cls: r.cls || 'TEXT', keep, why: r.why || '', user: user.has(k), on: user.has(k) ? user.get(k) : !keep,
+    const p = padClamp(r, pad(r, img)), k = key(r), keep = !r.redact;
+    return {id: ++uid, key: k, src: r.src, text: r.text, conf: r.conf, cls: r.cls || 'TEXT', keep, why: r.unread ? 'unread-mark' : (r.why || ''), user: user.has(k), on: user.has(k) ? user.get(k) : (!keep && !r.unread),
       raw: {x: r.x/img.w, y: r.y/img.h, w: r.w/img.w, h: r.h/img.h}, x: p.x/img.w, y: p.y/img.h, w: p.w/img.w, h: p.h/img.h};
   });
 }
@@ -2037,6 +2090,7 @@ function badgeFor(img) {
   if (img.ocr !== 'done') return ['w', pre + 'Not scanned'];
   const a = assess(img);
   if (a.uncovered) return ['b', `${a.uncovered} visible`];
+  if (a.unread) return ['w', `${pre}${a.unread} to check`];
   if (a.outside) return ['w', `${pre}${a.outside} boxed`];
   return ['ok', pre + 'Covered'];
 }
@@ -2102,6 +2156,7 @@ function renderStatus() {
       const a = assess(img), nOcr = img.dets.filter(d => d.src === 'ocr' && !d.keep).length, nH = img.dets.filter(d => d.src !== 'ocr').length, nK = img.dets.filter(d => d.keep && !d.on).length;
       const kept = nK ? ` ${nK} measurement${nK === 1 ? '' : 's'} or label${nK === 1 ? '' : 's'} left visible.` : '';
       if (a.uncovered) parts.push(`<div class="alert b">${a.uncovered} found text area${a.uncovered>1?'s':''} still visible. Cover ${a.uncovered>1?'them':'it'} or draw a box.</div>`);
+      else if (a.unread) parts.push(`<div class="alert w">${nOcr} name, date or ID area${nOcr===1?'':'s'} covered. ${a.unread} faint mark${a.unread===1?'':'s'} outside the header ${a.unread===1?'was':'were'} left visible, in case ${a.unread===1?'it is':'they are'} numbers.${kept} Check them, and cover any that show a name.</div>`);
       else if (a.outside) parts.push(`<div class="alert w">${a.outside} text area${a.outside>1?'s':''} found outside the bands and boxed. Check they cover everything.</div>`);
       else parts.push(`<div class="alert i">${nOcr} name, date or ID area${nOcr===1?'':'s'}${nH ? ` and ${nH} text-like mark${nH===1?'':'s'}` : ''} covered${isVid(img) ? ' for the whole clip' : ''}.${kept} Still check by eye.</div>`);
     }
