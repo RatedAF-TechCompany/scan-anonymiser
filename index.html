@@ -763,6 +763,10 @@ footer.sitefoot nav.foot-guides a{color:var(--grey);font-size:.9375rem}
   *,*::before,*::after{animation-duration:.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001ms!important;transition-delay:0s!important;scroll-behavior:auto!important}
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
 }
+
+/* ---------- v12: blank-out switches ---------- */
+#blankCard .hint{margin-top:4px}
+body:not(.has-images) #blankCard{display:none}
 </style>
 </head>
 <body>
@@ -891,6 +895,13 @@ footer.sitefoot nav.foot-guides a{color:var(--grey);font-size:.9375rem}
     </div>
   </div>
 
+  <div class="card" id="blankCard">
+    <h2>Blank out</h2>
+    <label class="chk-row"><span>Blank out clinic name</span><input type="checkbox" class="switch" id="blankClinic" checked></label>
+    <label class="chk-row"><span>Blank out sonographer's name</span><input type="checkbox" class="switch" id="blankSono" checked></label>
+    <p class="hint">Patient name, date of birth, dates and IDs are always covered. Applies to every image.</p>
+  </div>
+
   <details class="card" id="foundBox">
     <summary>Found text <span class="count" id="foundCount"></span></summary>
     <div class="inner">
@@ -921,7 +932,7 @@ footer.sitefoot nav.foot-guides a{color:var(--grey);font-size:.9375rem}
 
       <div class="sec">Watermark</div>
       <label class="chk-row"><span>Add watermark</span><input type="checkbox" class="switch" id="wmOn"></label>
-      <div class="field"><label class="hint" for="wmCorner">Corner</label><select id="wmCorner"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option><option value="c">Centre</option></select></div>
+      <div class="field"><label class="hint" for="wmCorner">Corner</label><select id="wmCorner"><option value="auto">Auto (avoid text)</option><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option><option value="c">Centre</option></select></div>
       <div class="sl"><span>Size</span><input type="range" id="wmSize" min="1.5" max="10" step="0.5" aria-label="Watermark size"><span id="vWmSize"></span></div>
       <div class="sl"><span>Opacity</span><input type="range" id="wmOpacity" min="10" max="100" step="5" aria-label="Watermark opacity"><span id="vWmOp"></span></div>
     </div>
@@ -1051,13 +1062,14 @@ const appEl = $('app'), dock = $('dock'), view = $('view'), vctx = view.getConte
 // ---------- settings (no image data is ever stored) ----------
 const settings = Object.assign({
   bands: {...DEFAULT_BANDS},
-  wm: {on:false, text:'', corner:'br', size:3.5, opacity:70},
+  wm: {on:false, text:'', corner:'auto', size:3.5, opacity:42},
   ocr: {auto:true, thorough:true, heur:true, sens:'normal'}
 }, (() => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { return {}; } })());
 settings.bands = Object.assign({...DEFAULT_BANDS}, settings.bands);
 if (!settings.v10 && settings.bands.top === 10 && settings.bands.bottom === 4 && !settings.bands.left && !settings.bands.right) settings.bands = {...DEFAULT_BANDS};   // old saved default
 settings.v10 = 1;
-settings.wm = Object.assign({on:false, text:'', corner:'br', size:3.5, opacity:70}, settings.wm);
+settings.wm = Object.assign({on:false, text:'', corner:'auto', size:3.5, opacity:42}, settings.wm);
+if (!settings.v12) { if (settings.wm.corner === 'br') settings.wm.corner = 'auto'; if (settings.wm.opacity === 70) settings.wm.opacity = 42; settings.v12 = 1; }   // v12: old defaults -> smart + softer
 settings.ocr = Object.assign({auto:true, thorough:true, heur:true, sens:'normal'}, settings.ocr);
 settings.out = Object.assign({aspect: 'orig', fmt: 'mp4'}, settings.out);
 if (!(settings.out.aspect in ScanV7.ASPECTS)) settings.out.aspect = 'orig'; if (!/^(mp4|gif)$/.test(settings.out.fmt)) settings.out.fmt = 'mp4';
@@ -1073,7 +1085,8 @@ function tapStart(name, ev) {           // call the returned fn once the visible
 }
 
 // ---------- state ----------
-const state = { images: [], pending: [], sel: -1, mode: 'box', preview: false, global: { boxes: [], crop: null }, annSel: null };
+const state = { images: [], pending: [], sel: -1, mode: 'box', preview: false, global: { boxes: [], crop: null }, annSel: null, redact: {clinic: true, sonographer: true} };
+const catOn = cat => cat === 'clinic' ? state.redact.clinic : cat === 'sonographer' ? state.redact.sonographer : true;   // v12: patient identifiers are always on
 let downloadBusy = false, exportUrls = [], outCache = null, shareBusy = false;
 function shareLinkReady() {
   if (!window.JRNShare || !JRNShare.doneFor || !outCache || outCache.sig !== layoutSig()) return false;
@@ -1699,13 +1712,19 @@ function buildDets(img, spans, heur, failSafe) {
   const rightLimit = x => { let lim = img.w; for (const k of keepR) if (sameLine(x, k) && k.x >= x.x + x.w - 1 && k.x < lim) lim = k.x; return lim; };
   // a lone redacted word often lost its trailing initial in OCR ('KWAME' of 'KWAME A.'): widen to the right, but never over the next readout
   // (and a multi-word name often loses a trailing middle initial the same way: 'HUGHES, DAVID' of 'HUGHES, DAVID J', so it gets a smaller extension)
+  // v12: header names get a little more room on the left (a split-off leading initial must not peek out; the right side already grows for trailing initials); padClamp still stops at readouts
+  const padH = (r, p) => (r.redact && r.zone === 'band' && /^(NAME|TEXT|FACILITY)$/.test(r.cls) ? (() => { const e = r.h * 0.45, x0 = Math.max(0, p.x - e); return {...p, x: x0, w: p.x + p.w - x0}; })() : p);
   const f = spans.map(x => (x.redact && /^(NAME|TEXT)$/.test(x.cls) ? {...x, w: Math.max(x.w, Math.min(img.w - x.x, x.w + x.h * (/\s/.test(x.text || '') ? (x.cls === 'NAME' ? 1.1 : 0) : 1.6), rightLimit(x) - x.x - x.h * 0.2))} : {...x}));
   // text-like marks that no OCR read explains. v10: covered by default only in the header / footer strip, where patient banners live;
   // elsewhere (depth scale, calipers, readout panels) they are listed switched off so a missed number is not blacked out by guesswork
   const inStrip = h => (h.y + h.h / 2) < 0.16 * img.h || (h.y + h.h / 2) > 0.94 * img.h;
+  // v12: an unread mark inside a row of machine readouts ('HI M [PI 11.00] - 3.60') is part of the readout: listed, not covered
+  const inReadoutRow = h => { const near = keepR.filter(k => sameLine(h, k) && Math.max(k.x - (h.x + h.w), h.x - (k.x + k.w)) < 2.5 * Math.max(h.h, k.h));
+    const left = near.some(k => k.x + k.w <= h.x + h.w * 0.5), right = near.some(k => k.x >= h.x + h.w * 0.5), num = near.some(k => /\d/.test(k.text || ''));
+    return (left && right) || (num && h.x + h.w / 2 > img.w * 0.5); };
   const hh = heur.filter(h => h.verdict !== 'keep' && !f.some(o => overlap(pad(o, img), h) > 0.2 * h.w * h.h)).map(h => h.verdict === 'cover'
     ? ({...h, redact: true, cls: h.vcls || 'TEXT', text: h.read || h.text, why: 'reread', unread: false})
-    : ({...h, redact: true, cls: 'MARK', unread: !failSafe && !inStrip(h)}));
+    : ({...h, redact: true, cls: 'MARK', unread: !failSafe && (!inStrip(h) || inReadoutRow(h))}));
   const key = r => `${r.src}:${Math.round(r.x / img.w * 200)}:${Math.round(r.y / img.h * 200)}`;
   const user = new Map(img.dets.filter(d => d.user).map(d => [d.key, d.on]));
   // a name box may grow by its padding, but only up to the middle of the gap to a neighbouring readout on the same line
@@ -1726,8 +1745,9 @@ function buildDets(img, spans, heur, failSafe) {
     return {x: x0, y: y0, w: x1 - x0, h: y1 - y0};
   };
   return [...f.map(x => ({...x, src: 'ocr'})), ...hh].map(r => {
-    const p = padClamp(r, pad(r, img)), k = key(r), keep = !r.redact;
-    return {id: ++uid, key: k, src: r.src, text: r.text, conf: r.conf, cls: r.cls || 'TEXT', keep, why: r.unread ? 'unread-mark' : (r.why || ''), user: user.has(k), on: user.has(k) ? user.get(k) : (!keep && !r.unread),
+    const p = padClamp(r, padH(r, pad(r, img))), k = key(r), keep = !r.redact;
+    const cat = keep ? null : (r.cat || (r.cls === 'FACILITY' ? 'clinic' : 'patient'));
+    return {id: ++uid, key: k, src: r.src, text: r.text, conf: r.conf, cls: r.cls || 'TEXT', keep, cat, why: r.unread ? 'unread-mark' : (r.why || ''), user: user.has(k), on: user.has(k) ? user.get(k) : (!keep && !r.unread && catOn(cat)),
       raw: {x: r.x/img.w, y: r.y/img.h, w: r.w/img.w, h: r.h/img.h}, x: p.x/img.w, y: p.y/img.h, w: p.w/img.w, h: p.h/img.h};
   });
 }
@@ -1763,7 +1783,7 @@ function renderOutput(img, maxSide) {   // maxSide: optional cheap, downscaled s
     const x0 = Math.floor(r.x * W), y0 = Math.floor(r.y * H), x1 = Math.ceil((r.x + r.w) * W), y1 = Math.ceil((r.y + r.h) * H);
     x.fillRect(x0, y0, x1 - x0, y1 - y0);
   }
-  let out = c, ox = 0, oy = 0;
+  let out = c, ox = 0, oy = 0, padX = 0, padY = 0;
   if (L.crop) {
     const sx = Math.floor(L.crop.x * W), sy = Math.floor(L.crop.y * H);
     const sw = Math.max(1, Math.ceil((L.crop.x + L.crop.w) * W) - sx), sh = Math.max(1, Math.ceil((L.crop.y + L.crop.h) * H) - sy);
@@ -1774,20 +1794,67 @@ function renderOutput(img, maxSide) {   // maxSide: optional cheap, downscaled s
   const A = ScanV7.fitAspect(out.width, out.height, settings.out.aspect);                     // v7: social sizes, black padding, never stretched
   if (A.W !== out.width || A.H !== out.height) {
     const p = document.createElement('canvas'); p.width = A.W; p.height = A.H; const px = p.getContext('2d');
-    px.fillStyle = '#000'; px.fillRect(0, 0, A.W, A.H); px.drawImage(out, A.ox, A.oy); out = p;
+    px.fillStyle = '#000'; px.fillRect(0, 0, A.W, A.H); px.drawImage(out, A.ox, A.oy); out = p; padX = A.ox; padY = A.oy;
   }
-  drawWatermark(out); return out;
+  const wmMap = (rx, ry, rw, rh) => ({x: rx * W + ox + padX, y: ry * H + oy + padY, w: rw * W, h: rh * H});   // v12
+  drawWatermark(out, {rects: wmRects(img, wmMap)}); return out;
 }
-function drawWatermark(c) {
+function drawWatermark(c, info) {   // v12: placed away from text and busy pixels, and softer
   const wm = settings.wm; if (!wm.on || !wm.text.trim()) return;
   const x = c.getContext('2d'), fs = Math.max(10, Math.round(c.width * wm.size / 100)), m = Math.round(fs * 0.6);
-  x.save(); x.globalAlpha = wm.opacity / 100; x.font = `500 ${fs}px Inter,-apple-system,BlinkMacSystemFont,SF Pro Text,Segoe UI,Roboto,Helvetica,Arial,sans-serif`;
+  x.save(); x.font = `500 ${fs}px Inter,-apple-system,BlinkMacSystemFont,SF Pro Text,Segoe UI,Roboto,Helvetica,Arial,sans-serif`;
   x.textBaseline = 'alphabetic'; const tw = x.measureText(wm.text).width;
-  let px = c.width - tw - m, py = c.height - m;
-  if (wm.corner[1] === 'l') px = m; if (wm.corner[0] === 't') py = m + fs;
-  if (wm.corner === 'c') { px = (c.width - tw) / 2; py = (c.height + fs * 0.7) / 2; }
-  x.shadowColor = 'rgba(0,0,0,.8)'; x.shadowBlur = fs * 0.15; x.lineWidth = Math.max(1, fs * 0.06); x.strokeStyle = 'rgba(0,0,0,.6)';
-  x.strokeText(wm.text, px, py); x.fillStyle = '#fff'; x.fillText(wm.text, px, py); x.restore();
+  let pos;
+  if (wm.corner === 'auto' || !wm.corner) {
+    const key = info && info.cacheKey;
+    if (key && info.cache && info.cache.key === key) pos = info.cache.pos;
+    else { pos = wmPick(c, x, tw, fs, m, (info && info.rects) || []); if (key && info.store) info.store({key, pos}); }
+  } else {
+    pos = {x: c.width - tw - m, y: c.height - m};
+    if (wm.corner[1] === 'l') pos.x = m; if (wm.corner[0] === 't') pos.y = m + fs;
+    if (wm.corner === 'c') pos = {x: (c.width - tw) / 2, y: (c.height + fs * 0.7) / 2};
+  }
+  window.__lastWm = {x: pos.x, y: pos.y - fs * 0.85, w: tw, h: fs * 1.1, slot: pos.slot || wm.corner, W: c.width, H: c.height, alpha: wm.opacity / 100};
+  x.globalAlpha = wm.opacity / 100;
+  x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = Math.max(1, fs * 0.12); x.shadowOffsetY = Math.max(0.5, fs * 0.03);
+  x.fillStyle = '#fff'; x.fillText(wm.text, pos.x, pos.y); x.restore();
+}
+// candidate spots, scored on found text (any overlap is ruled out) and on what the pixels under them look like
+function wmPick(c, x, tw, fs, m, rects) {
+  const W = c.width, H = c.height, h = fs * 1.1, a = fs * 0.85;
+  const slots = [['bl', m, H - m, 0], ['br', W - tw - m, H - m, 0.02], ['bc', (W - tw) / 2, H - m, 0.08], ['tl', m, m + fs, 0.06], ['tr', W - tw - m, m + fs, 0.06],
+    ['tc', (W - tw) / 2, m + fs, 0.1], ['ll', m, H * 0.82, 0.05], ['lr', W - tw - m, H * 0.82, 0.06], ['ul', m, H * 0.3, 0.09], ['ur', W - tw - m, H * 0.3, 0.1]];
+  const g = fs * 0.3; let best = null; const scores = [];
+  for (const [slot, px, py, tie] of slots) {
+    if (px < 0 || py - a < 0 || px + tw > W || py > H) continue;
+    const r = {x: px - g, y: py - a - g, w: tw + 2 * g, h: h + 2 * g}, area = r.w * r.h;
+    let ov = 0; for (const t of rects) ov += overlap(r, t);
+    const st = wmStats(x, r, W, H);
+    const score = (ov > 0 ? 100 + 100 * ov / area : 0) + 3 * st.bright + 5 * st.colour + 1.5 * st.mean + 3 * st.edge + tie;
+    scores.push([slot, Math.round(score * 1000) / 1000]);
+    if (!best || score < best.score) best = {slot, x: px, y: py, score};
+  }
+  window.__lastWmScores = scores;
+  return best || {slot: 'br', x: W - tw - m, y: H - m};
+}
+function wmStats(x, r, W, H) {
+  const x0 = Math.max(0, Math.floor(r.x)), y0 = Math.max(0, Math.floor(r.y)), w = Math.max(1, Math.min(W, Math.ceil(r.x + r.w)) - x0), hh = Math.max(1, Math.min(H, Math.ceil(r.y + r.h)) - y0);
+  let d; try { d = x.getImageData(x0, y0, w, hh).data; } catch { return {mean: 0, bright: 0, colour: 0, edge: 0}; }
+  const step = Math.max(1, Math.floor(Math.sqrt(w * hh / 6000)));
+  let n = 0, sum = 0, br = 0, col = 0, edge = 0;
+  for (let yy = 0; yy < hh; yy += step) for (let xx = 0; xx < w; xx += step) {
+    const i = (yy * w + xx) * 4, R0 = d[i], G0 = d[i + 1], B0 = d[i + 2], mx = Math.max(R0, G0, B0), mn = Math.min(R0, G0, B0), L = 0.299 * R0 + 0.587 * G0 + 0.114 * B0;
+    n++; sum += L; if (L > 170) br++; if (mx - mn > 60 && mx > 110) col++;
+    if (xx + step < w) { const j = i + step * 4; edge += Math.abs(L - (0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2])); }
+  }
+  return {mean: sum / n / 255, bright: br / n, colour: col / n, edge: Math.min(1, edge / n / 40)};
+}
+// found text and teaching labels, mapped from normalised source coordinates to the output canvas
+function wmRects(img, map) {
+  const out = [];
+  for (const d of img.dets || []) { const r = d.raw || d; out.push(map(r.x, r.y, r.w, r.h)); }
+  for (const a of img.ann || []) { const b = annBounds(img, a); out.push(map(b.x / img.w, b.y / img.h, b.w / img.w, b.h / img.h)); }
+  return out;
 }
 
 
@@ -1854,23 +1921,66 @@ function deleteAnn(a) { const img = cur(); if (!img || !a) return; snap(img); im
 
 // ---------- v7: one undo for boxes, crops, auto-crop and labels ----------
 const hist = [];
-function snap(img) {
+function capture(img) {
   const L = layoutOf(img);
-  hist.push({img, own: img.own, L, boxes: L.boxes.map(b => ({...b})), crop: L.crop ? {...L.crop} : null, ann: (img.ann || []).map(a => ({...a}))});
-  if (hist.length > 300) hist.shift();
+  return {img, own: img.own, L, boxes: L.boxes.map(b => ({...b})), crop: L.crop ? {...L.crop} : null, ann: (img.ann || []).map(a => ({...a})), dets: (img.dets || []).map(d => [d, d.on, d.user])};
 }
-const histFor = img => hist.filter(h => h.img === img || (h.L._global && !img.own && !h.own));
-function undo() {
-  const img = cur(); if (!img) return false;
-  const h = histFor(img).pop(); if (!h) return false;
-  hist.splice(hist.lastIndexOf(h), 1);
+function snap(img) { hist.push(capture(img)); if (hist.length > 300) hist.shift(); }
+// v12: one undo step for a change made to several images at once (batch sync, blank-out switches)
+function snapGroup(imgs) { const g = imgs.map(capture); if (!g.length) return; hist.push({...g[0], group: g, redact: {...state.redact}}); if (hist.length > 300) hist.shift(); }
+const histFor = img => hist.filter(h => h.img === img || (h.group && h.group.some(q => q.img === img)) || (h.L._global && !img.own && !h.own));
+function restoreSnap(h) {
   h.img.own = h.own;
   h.L.boxes.splice(0, h.L.boxes.length, ...h.boxes); h.L.crop = h.crop; if (h.L._global) state.global.crop = h.crop;
   const byId = new Map((h.img.ann || []).map(a => [a.id, a]));
   h.img.ann = h.ann.map(a => Object.assign(byId.get(a.id) || {}, a));      // keep object identity so a selected label stays selected
   if (state.annSel && !h.img.ann.includes(state.annSel)) state.annSel = null;
+  for (const [d, on, user] of h.dets || []) { d.on = on; d.user = user; }
+}
+function undo() {
+  const img = cur(); if (!img) return false;
+  const h = histFor(img).pop(); if (!h) return false;
+  hist.splice(hist.lastIndexOf(h), 1);
+  for (const q of (h.group || [h]).slice().reverse()) restoreSnap(q);
+  if (h.redact) { Object.assign(state.redact, h.redact); showBlank(); }
   return true;
 }
+// ---------- v12: batch sync ----------
+// images that follow corrections made on another one: all of them, except those switched to 'Separate masks' by hand
+const followsBatch = o => !o.own || o.own._auto;
+const batchOf = img => [img, ...state.images.filter(o => o !== img && followsBatch(o))];
+const normTxt = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function iou(a, b) { const i = overlap(a, b); return i ? i / (a.w * a.h + b.w * b.h - i) : 0; }
+function matchDet(src, o) {
+  const t = normTxt(src.text), list = o.dets || [];
+  return (t.length >= 2 && list.find(d => normTxt(d.text) === t && d.keep === src.keep)) ||
+    list.filter(d => d.keep === src.keep && (d.cat || '') === (src.cat || '') && (d.cls === src.cls || src.cls === 'MARK' || d.cls === 'MARK'))
+        .map(d => [d, iou(d.raw, src.raw), Math.hypot((d.raw.x + d.raw.w / 2) - (src.raw.x + src.raw.w / 2), (d.raw.y + d.raw.h / 2) - (src.raw.y + src.raw.h / 2))])
+        .filter(([, j, dist]) => j > 0.3 || dist < 0.025).sort((p, q) => q[1] - p[1] || p[2] - q[2]).map(([d]) => d)[0] || null;
+}
+function toggleDet(img, d, on) {
+  const batch = batchOf(img); snapGroup(batch);
+  d.on = on; d.user = true; let n = 0;
+  for (const o of batch) { if (o === img) continue; const m = matchDet(d, o); if (m) { m.on = on; m.user = true; m.synced = true; n++; } }
+  if (n) chip(`${on ? 'Covered' : 'Uncovered'} in ${n + 1} images`);
+}
+function addBoxSynced(img, L, r) {
+  const batch = batchOf(img); snapGroup(batch);
+  const sid = ++uid, seen = new Set([L.boxes]); r.sid = sid; L.boxes.push(r);
+  for (const o of batch) { const OL = layoutOf(o); if (seen.has(OL.boxes)) continue; seen.add(OL.boxes); OL.boxes.push({...r, synced: true}); }
+}
+function removeBoxSynced(img, L, i) {
+  const b = L.boxes[i], batch = batchOf(img); snapGroup(batch);
+  L.boxes.splice(i, 1);
+  if (b && b.sid) for (const o of batch) { const OL = layoutOf(o); for (let k = OL.boxes.length - 1; k >= 0; k--) if (OL.boxes[k].sid === b.sid) OL.boxes.splice(k, 1); }
+}
+function setBlank(cat, on) {
+  snapGroup(state.images.slice());
+  state.redact[cat] = on;
+  for (const o of state.images) for (const d of o.dets || []) if (!d.keep && d.cat === cat) { d.on = on; d.user = false; }
+  showBlank(); refreshAll();
+}
+function showBlank() { const a = document.getElementById('blankClinic'), b = document.getElementById('blankSono'); if (a) a.checked = state.redact.clinic; if (b) b.checked = state.redact.sonographer; }
 
 // ---------- v7: auto-crop to the scan (sector + its readouts + calipers), undoable ----------
 async function autoCropRect(img) {
@@ -1887,7 +1997,7 @@ async function applyAutoCrop(img, ev) {
   const res = await autoCropRect(img);
   if (!res.rect) { chip(res.why === 'already-tight' ? 'Already fits the scan' : 'No scan area found'); return res; }
   snap(img);
-  if (!img.own && state.images.length > 1) img.own = {bands: {...settings.bands}, boxes: state.global.boxes.map(b => ({...b})), crop: state.global.crop ? {...state.global.crop} : null};   // each picture gets its own crop
+  if (!img.own && state.images.length > 1) img.own = {bands: {...settings.bands}, boxes: state.global.boxes.map(b => ({...b})), crop: state.global.crop ? {...state.global.crop} : null, _auto: true};   // each picture gets its own crop (still follows batch corrections)
   const L = layoutOf(img); L.crop = res.rect; if (L._global) state.global.crop = res.rect;
   chip('Cropped to the scan'); refreshAll(); return res;
 }
@@ -2092,19 +2202,18 @@ function endPointer(e, cancel) {
   if (!d.moved) {   // tap: remove your own box, toggle a found one, or add a box here (generous 14px hit area)
     const r = view.getBoundingClientRect(), tx = 14 / r.width, ty = 14 / r.height, grow = t => ({x: t.x - tx, y: t.y - ty, w: t.w + 2*tx, h: t.h + 2*ty});
     const bi = state.mode === 'box' ? L.boxes.map((b, i) => [b, i]).reverse().find(([b]) => inRect(d.a.x, d.a.y, grow(b))) : null;
-    if (bi) { snap(img); L.boxes.splice(bi[1], 1); chip('Box removed'); refreshAll(); done(); return; }
+    if (bi) { removeBoxSynced(img, L, bi[1]); chip('Box removed'); refreshAll(); done(); return; }
     const hit = img.dets.slice().reverse().find(t => inRect(d.a.x, d.a.y, grow(t)));
-    if (hit) { hit.on = !hit.on; hit.user = true; refreshAll(); }
+    if (hit) { toggleDet(img, hit, !hit.on); refreshAll(); }
     else if (state.mode === 'box') {
       const bw = Math.min(0.5, 160 / r.width), bh = Math.min(0.3, 56 / r.height), c = (v, s) => Math.min(1 - s, Math.max(0, v - s / 2));
-      snap(img); L.boxes.push({x: c(d.a.x, bw), y: c(d.a.y, bh), w: bw, h: bh}); chip(isVid(img) ? 'Box added to the whole clip' : 'Box added'); refreshAll();
+      addBoxSynced(img, L, {x: c(d.a.x, bw), y: c(d.a.y, bh), w: bw, h: bh}); chip(isVid(img) ? 'Box added to the whole clip' : 'Box added'); refreshAll();
     } else draw();
     done(); return;
   }
   const r = normRect(d.a, d.b);
   if (r.w < 0.003 || r.h < 0.003) { draw(); done(); return; }
-  snap(img);
-  if (state.mode === 'crop') L.crop = r; else { L.boxes.push(r); if (!img._boxFlash) { img._boxFlash = true; chip('Box added'); } }
+  if (state.mode === 'crop') { snap(img); L.crop = r; } else { addBoxSynced(img, L, r); if (!img._boxFlash) { img._boxFlash = true; chip('Box added'); } }
   if (L._global) { state.global.crop = L.crop; }
   refreshAll(); done();
 }
@@ -2224,6 +2333,7 @@ function renderStatus() {
 }
 let lastSelId = null;
 const CLS_NAME = {NAME: 'Name', ID: 'ID', DATE: 'Date', TIME: 'Time', FACILITY: 'Clinic', PERSONAL: 'Personal', TEXT: 'Header', MARK: 'Mark', MEAS: 'Kept', LABEL: 'Kept'};
+const clsName = d => d.cat === 'sonographer' ? 'Sonographer' : d.cat === 'clinic' ? 'Clinic' : (CLS_NAME[d.cls] || '');
 function refreshAll() {
   const img = cur();
   if ((img ? img.id : null) !== lastSelId) { lastSelId = img ? img.id : null; resetZ(); state.annSel = null; if (P.playing && P.img !== img) pause(); }
@@ -2237,8 +2347,8 @@ function refreshAll() {
   const s = $('sugsIn'); s.innerHTML = '';
   if (img) for (const d of img.dets) {
     const row = document.createElement('label'); row.className = 'sug';
-    row.innerHTML = `<span class="dot ${d.src}"></span><span class="t">${esc(d.text)}</span><span class="hint">${CLS_NAME[d.cls] || ''}${d.why === 'dicom-tag' ? ' (tag)' : ''}</span><input type="checkbox" class="switch" aria-label="Cover ${esc(d.text)}" ${d.on ? 'checked' : ''}>`;
-    row.querySelector('input').onchange = ev => { const done = tapStart('toggle-suggestion-list', ev); d.on = ev.target.checked; d.user = true; refreshAll(); done(); };
+    row.innerHTML = `<span class="dot ${d.src}"></span><span class="t">${esc(d.text)}</span><span class="hint">${clsName(d)}${d.why === 'dicom-tag' ? ' (tag)' : ''}</span><input type="checkbox" class="switch" aria-label="Cover ${esc(d.text)}" ${d.on ? 'checked' : ''}>`;
+    row.querySelector('input').onchange = ev => { const done = tapStart('toggle-suggestion-list', ev); toggleDet(img, d, ev.target.checked); refreshAll(); done(); };
     s.appendChild(row);
   }
   $('sugs').classList.toggle('empty', !img || !img.dets.length);
@@ -2279,6 +2389,8 @@ aspBtns.forEach(b => b.onclick = e => { const done = tapStart('size-' + b.datase
 fmtBtns.forEach(b => b.onclick = () => { settings.out.fmt = b.dataset.v; saveSettings(); showOut(); });
 $('bClearCrop').onclick = () => { const img = cur(); if (!img) return; snap(img); const L = layoutOf(img); L.crop = null; if (L._global) state.global.crop = null; refreshAll(); };
 $('bPreview').onclick = e => { const done = tapStart('toggle-preview', e); state.preview = !state.preview; setPreviewBtn(); showAnnBar(); draw(); done(); };
+$('blankClinic').onchange = e => { const done = tapStart('blank-clinic', e); setBlank('clinic', e.target.checked); done(); };
+$('blankSono').onchange = e => { const done = tapStart('blank-sonographer', e); setBlank('sonographer', e.target.checked); done(); };
 $('bSugOn').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => { if (!d.keep) { d.on = true; d.user = true; } }); refreshAll(); } };   // measurements and labels stay visible
 $('bSugOff').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => { d.on = false; d.user = true; }); refreshAll(); } };
 $('bOcr').onclick = () => { const img = cur(); if (img) queueOcr([img]); };
@@ -2428,7 +2540,8 @@ function paintVideoFrame(ctx, src, img, o) {   // the only pixels that ever reac
     if (x1 > x0 && y1 > y0) ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
   }
   if (img.ann && img.ann.length) { const k = o.cw / o.sw; drawAnn(ctx, img, k, o.cx - c.x * img.w * k, o.cy - c.y * img.h * k); }
-  drawWatermark(ctx.canvas);
+  const wmMap = (rx, ry, rw, rh) => ({x: o.cx + (rx - c.x) / c.w * o.cw, y: o.cy + (ry - c.y) / c.h * o.ch, w: rw / c.w * o.cw, h: rh / c.h * o.ch});
+  drawWatermark(ctx.canvas, {rects: wmRects(img, wmMap), cacheKey: [o.W, o.H, settings.wm.text, settings.wm.size, JSON.stringify(maskRects(img))].join('|'), cache: img._wmPick, store: v => { img._wmPick = v; }});
 }
 async function pickAvc(W, H, bitrate) {
   if (window.__forceRecorder || typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
@@ -2564,7 +2677,7 @@ function resetApp() {
   ocrQueue.length = 0;
   pause(); state.images.forEach(disposeItem); ready = null;
   state.images = []; state.pending = []; state.sel = -1; state.mode = 'box'; state.preview = false;
-  state.global = { boxes: [], crop: null }; state.annSel = null; hist.length = 0; outCache = null;
+  state.global = { boxes: [], crop: null }; state.annSel = null; hist.length = 0; state.redact = {clinic: true, sonographer: true}; showBlank(); outCache = null;
   if (window.JRNShare && JRNShare.reset) JRNShare.reset();
   loadErrors = ''; lastSelId = null; drag = null; panMode = false;
   document.body.classList.remove('has-images', 'focus-stage');
@@ -2673,7 +2786,7 @@ if (location.protocol === 'file:') loadErrors = '<div class="alert b load">Opene
 setPreviewBtn(); showOut(); refreshAll();
 window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, resetApp, downloadAll, perf, flags: {get pixelWorker() { return !pwBroken; }},
   encodeVideo, videoOutSize, play, pause, scrubTo, player: P, get ready() { return ready; },
-  encodeGif, autoCropRect, applyAutoCrop, undo: () => $('bUndo').click(), hist, setMode, showOut, sniffKind, filesFromEntries, decodeFile};
+  encodeGif, autoCropRect, applyAutoCrop, undo: () => $('bUndo').click(), hist, setMode, showOut, toggleDet, addBoxSynced, removeBoxSynced, setBlank, matchDet, wmPick, drawWatermark, sniffKind, filesFromEntries, decodeFile};
 // v7: offline app. The service worker only caches this folder's own files (see sw.js).
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !window.__noSW) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', {scope: './'}).then(r => { window.__swReg = r; }, e => { window.__swErr = String(e && e.message || e); }); });

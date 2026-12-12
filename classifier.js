@@ -127,6 +127,15 @@
   // v10: an ambiguous label ("OP", "BY", "USER") only counts when what follows really looks like a name
   const NAME_LBL = /^(NAME|NAMES|PATIENT|PATIENTS|PT|PAT|PTNAME|DR|DR\.|DOCTOR|REF|REF\.|REFERRER|REFERRING|REFDR|PHYSICIAN|PHYS|OPERATOR|OPER|OP|SONOGRAPHER|SONOG|SONO|TECH|TECHNICIAN|PERFORMED|PERF|BY|MR|MRS|MS|MISS|PROF|NURSE|MIDWIFE|SURNAME|FIRSTNAME|FORENAME|USER|READER|REPORTER|EXAMINER|INITIALS)$/;
   const NAME_LBL_AMBIG = /^(OP|OPER|BY|USER|TECH|PERF|PERFORMED|SONO|READER|REPORTER|EXAMINER|INITIALS|DR|DR\.)$/;
+  // v12: a name after one of these labels is a member of staff (sonographer / operator / referrer), not the patient. Its box gets the
+  // 'sonographer' category, which the 'Blank out sonographer's name' switch can reveal. Patient identifiers never can.
+  const STAFF_LBL = /^(DR|DR\.|DOCTOR|REF|REF\.|REFERRER|REFERRING|REFDR|PHYSICIAN|PHYS|OPERATOR|OPER|OP|SONOGRAPHER|SONOG|SONO|TECH|TECHNICIAN|PERFORMED|PERF|BY|PROF|NURSE|MIDWIFE|USER|READER|REPORTER|EXAMINER|INITIALS)$/;
+  // v12: small words that join the parts of one clinic name ('Window to the Womb', 'Centre for Fetal Care', 'Queen Charlotte's and Chelsea')
+  const CONNECT = /^(TO|THE|OF|AT|IN|AND|&|FOR|BY|ON|-|–|\/|ST\.?)$/;
+  // v12: machine settings whose value OCR can misread as a clock time ('PI 11.00' read as 'PI 11:00'): never a time of day
+  const SETTING_BEFORE = new Set(W('PI RI MI TI TIS TIB TIC GN GAIN DR DYN FR FPS PRF WF SV AO PWR POWER FRQ FREQ HZ DB CRI SRI PRS PRC'));
+  // v12: clinic and scan-studio names that are made of ordinary words (so no word in them looks like a clinic on its own)
+  const KNOWN_CLINICS = ['WINDOW TO THE WOMB', 'BABYBOND', 'BABY BOND', 'ULTRASOUND DIRECT', 'SNEAK PEEK', 'BABY SCAN STUDIO', 'CENTRE FOR FETAL CARE', 'FETAL MEDICINE CENTRE', 'LONDON ULTRASOUND CENTRE', 'THE ULTRASOUND SUITE', 'FIRST SCAN'];
   const ID_LBL = /^(ID|IDS|PID|MRN|MR#|MRN#|UR|URN|NHS|CHI|HOSPNO|HOSP|NO|NO\.|NUM|NUMBER|ACC|ACC#|ACC\.|ACCESSION|ACCNO|EXAM#|STUDY|STUDYID|ENCOUNTER|CASE|FOLIO|REG|REGNO|INS|POLICY|PHONE|TEL|MOB|MOBILE|ADDR|ADDRESS|EMAIL|NIN|SSN|PASSPORT|#)$/;
   const PERS_LBL = /^(DOB|D\.O\.B|D\.O\.B\.|BIRTH|BIRTHDATE|BORN)$/;                    // v10: age, sex, weight, height, BMI and parity are not identifiers
   const DATE_LBL = /^(DATE|DATED|LMP|EDD|EDC|DOB|D\.O\.B|D\.O\.B\.|EXAM|EXAMDATE|STUDYDATE|SCAN|SCANDATE|TIME|ON|DUE|BIRTH|VISIT)$/;
@@ -244,6 +253,20 @@
     const markRange = (a, b, tag) => { offs.forEach(([x0, x1], i) => { if (x1 > a && x0 < b && !toks[i].strong) { toks[i].tag = tag; toks[i].strong = true; toks[i].why = 'pattern'; } }); };
     const scan = (list, tag) => { for (const e of list) { const r = e.re || e; r.lastIndex = 0; let m; while ((m = r.exec(s))) { if (!e.ok || e.ok(m)) markRange(m.index, m.index + m[0].length, tag); if (m[0].length === 0) r.lastIndex++; } } };
     scan(DATE_RE, 'DATE'); scan(TIME_RE, 'TIME'); scan(ID_RE, 'ID');
+    // v12: a 'time' straight after a machine setting, or followed by '- 3.60' (a range), is the setting's value: 'HI M PI 11.00 - 3.60'
+    for (let i = 0; i < n; i++) {
+      const k = toks[i]; if (k.tag !== 'TIME' || k.why !== 'pattern') continue;
+      const pv = toks[i - 1], nx = toks[i + 1], nx2 = toks[i + 2];
+      const setBefore = pv && SETTING_BEFORE.has(bare(pv.t));
+      const rangeAfter = (nx && /^[-–~]$/.test(nx.t) && nx2 && /^\d+([.,]\d+)?$/.test(nx2.t)) || (nx && /^[-–]\d+([.,]\d+)?$/.test(nx.t));
+      if (setBefore || rangeAfter) { k.tag = 'MEAS'; k.strong = false; k.why = 'setting-value'; }
+    }
+    // v12: known clinic names made of ordinary words
+    { const S = s.toUpperCase();
+      for (const ph of KNOWN_CLINICS) for (let at = S.indexOf(ph); at >= 0; at = S.indexOf(ph, at + 1)) {
+        const end = at + ph.length; if ((at && /[A-Z0-9]/.test(S[at - 1])) || (end < S.length && /[A-Z0-9]/.test(S[end]))) continue;
+        offs.forEach(([x0, x1], i) => { if (x1 > at && x0 < end && !toks[i].strong) { toks[i].tag = 'FACILITY'; toks[i].strong = true; toks[i].why = 'known-clinic'; } });
+      } }
     // per-token patterns
     for (let i = 0; i < n; i++) {
       const k = toks[i], u = k.u, b = bare(k.t);
@@ -299,6 +322,7 @@
       if (!hasVal && !/[:=]$/.test(u) && tag !== 'NAME') continue;
       if (!hasVal && tag === 'NAME' && !/[:=]$/.test(u)) continue;      // a lone 'Dr' / 'DR' (dynamic range) with nothing after it hides nothing
       k.tag = tag; k.strong = true; k.why = 'label';
+      const staff = tag === 'NAME' && STAFF_LBL.test(lu); if (staff) k.role = 'staff';
       // take the value: following tokens until another label, a readout or a dictionary word
       let taken = 0;
       for (let j = i + 1; j < n; j++) {
@@ -318,7 +342,7 @@
         } else if (tag === 'PERSONAL') {
           if (isVal(q) || taken >= 3) break;
         }
-        q.tag = tag; q.strong = true; q.why = 'after-label'; taken++;
+        q.tag = tag; q.strong = true; q.why = 'after-label'; if (staff) q.role = 'staff'; taken++;
       }
     }
     // date labels right before a date (DOB 19900514, Date: 12/03/2026). v10: LMP / EDD / EXAM / SCAN / TIME stay readable, only the date is covered
@@ -334,6 +358,14 @@
         if (!/[A-Za-z]/.test(q.t) && !/^[&,\-.]+$/.test(q.t)) break;
         q.tag = 'FACILITY'; q.strong = true; q.why = 'facility-phrase';
       } }
+    }
+    // v12: a clinic phrase that ends on a connector ('Centre for' | 'Fetal Care') carries on over the capitalised words after it (band only)
+    for (let i = 0; strict && i < n; i++) {
+      if (toks[i].tag !== 'FACILITY' || !CONNECT.test(bare(toks[i].t)) || (toks[i + 1] && toks[i + 1].tag === 'FACILITY')) continue;
+      for (let j = i + 1, steps = 0; j < n && steps < 3; j++, steps++) {
+        const q = toks[j]; if (q.strong || !/^[A-Z][a-z'’]+[a-z]$/.test(String(q.t).replace(/[,.]$/, '')) || isBrand(q.t)) break;
+        q.tag = 'FACILITY'; q.strong = true; q.why = 'facility-phrase';
+      }
     }
     toks.forEach(k => { if (k.tag === 'FAC?') k.tag = null; });
     // person patterns without a label: 'KWAME A.', 'A. Mensah', 'MENSAH, AKOSUA'
@@ -376,13 +408,41 @@
     for (let rep = 0; rep < 3; rep++) for (let i = 0; i < n; i++) {
       if (toks[i].tag !== 'NAME' || !/^(name-list|capitalised-run|person-pattern|after-label|name-part)$/.test(toks[i].why)) continue;
       const r = toks[i + 1], l = toks[i - 1];
-      if (r && isInitial(r.t) && r.tag !== 'NAME' && !numberAfter(i + 1) && !isBrand(r.t)) { r.tag = 'NAME'; r.strong = false; r.why = 'name-part'; }   // a trailing middle initial ('Hughes, David J')
-      if (mixedShort(r) && !numberAfter(i + 1)) { r.tag = 'NAME'; r.strong = false; r.why = 'name-part'; }
-      if (mixedShort(l) && !(toks[i - 2] && digits(toks[i - 1].u)) && !(i - 1 >= 0 && toks[i].t && numberBefore(i - 1))) { l.tag = 'NAME'; l.strong = false; l.why = 'name-part'; }
+      if (r && isInitial(r.t) && r.tag !== 'NAME' && !numberAfter(i + 1) && !isBrand(r.t)) { r.tag = 'NAME'; r.strong = false; r.why = 'name-part'; r.role = toks[i].role; }   // a trailing middle initial ('Hughes, David J')
+      if (mixedShort(r) && !numberAfter(i + 1)) { r.tag = 'NAME'; r.strong = false; r.why = 'name-part'; r.role = toks[i].role; }
+      if (mixedShort(l) && !(toks[i - 2] && digits(toks[i - 1].u)) && !(i - 1 >= 0 && toks[i].t && numberBefore(i - 1))) { l.tag = 'NAME'; l.strong = false; l.why = 'name-part'; l.role = toks[i].role; }
     }
     function numberBefore(j) { return toks[j - 1] && /\d/.test(toks[j - 1].u); }
+    // v12: 'Performed by:', 'Scanned by:', 'Referred by:' -- the verb belongs to the staff label, not to a name
+    for (let i = 0; i + 1 < n; i++) if (/^(PERFORMED|PERF|SCANNED|REFERRED|REPORTED|EXAMINED)$/.test(bare(toks[i].t)) && toks[i + 1].tag === 'NAME' && toks[i + 1].role === 'staff') { toks[i].tag = 'NAME'; toks[i].strong = true; toks[i].why = 'label'; toks[i].role = 'staff'; }
+    // v12: connector words between two parts of one name or clinic ('Window | to the | Womb') are covered too: ONE continuous box, nothing
+    // stranded in the middle. When the joined words are not a labelled person, the whole phrase is a clinic name (category 'clinic').
+    const NAMEISH = k => !!k && (k.tag === 'TEXT' || k.tag === 'NAME' || k.tag === 'FACILITY');
+    const PERSONAL_WHY = /^(label|after-label|dicom-name|person-pattern|contact|long-number|name-initial)$/;
+    for (let i = 0; i < n; i++) {
+      if (!NAMEISH(toks[i])) continue;
+      let j = i + 1;
+      while (j < n && j - i <= 3 && !NAMEISH(toks[j]) && CONNECT.test(bare(toks[j].t) || toks[j].t)) j++;
+      if (j === i + 1 || j >= n || !NAMEISH(toks[j])) continue;
+      const bridge = toks.slice(i + 1, j), L0 = toks[i].w, R0 = toks[j].w, gap = R0.x - (L0.x + L0.w), lh = Math.max(L0.h, R0.h);
+      if (gap > lh * (2 + 2.2 * bridge.length)) continue;                                      // not the same phrase
+      let a = i, b = j; while (a > 0 && NAMEISH(toks[a - 1])) a--; while (b + 1 < n && NAMEISH(toks[b + 1])) b++;
+      const run = toks.slice(a, b + 1), personal = run.some(k => k.tag !== 'FACILITY' && PERSONAL_WHY.test(k.why));
+      const wordy = bridge.some(k => /[A-Za-z]/.test(k.t));
+      if (!personal && wordy) for (const k of run) { if (k.tag !== 'FACILITY') { k.tag = 'FACILITY'; k.strong = true; k.why = 'clinic-phrase'; k.role = undefined; } }
+      const src = toks[i];
+      for (const k of bridge) { k.tag = src.tag; k.strong = true; k.why = 'connector'; k.role = src.role; }
+      i = j - 1;
+    }
+    // v12: a single capital right before a header name ('V' of 'V. WILLIAMS' split off by OCR) is part of it, so no initial peeks out
+    for (let i = 0; strict && i + 1 < n; i++) {
+      const k = toks[i], nx = toks[i + 1];
+      if (!/^[A-Z]\.?$/.test(k.t) || REDACT.has(k.tag) || !/^(NAME|TEXT)$/.test(nx.tag)) continue;
+      if (nx.w.x - (k.w.x + k.w.w) > Math.max(k.w.h, nx.w.h) * 0.9) continue;
+      k.tag = nx.tag; k.strong = nx.strong; k.why = 'name-initial'; k.role = nx.role;
+    }
     // a bare punctuation glyph between two redacted tokens is redacted too, so the box is continuous (never a word or a readout)
-    for (let i = 1; i + 1 < n; i++) if (!REDACT.has(toks[i].tag) && toks[i].tag === 'MEAS' && REDACT.has(toks[i-1].tag) && REDACT.has(toks[i+1].tag) && /^[,.\-\/'&:]+$/.test(toks[i].t)) { toks[i].tag = toks[i-1].tag; toks[i].strong = toks[i-1].strong; }
+    for (let i = 1; i + 1 < n; i++) if (!REDACT.has(toks[i].tag) && toks[i].tag === 'MEAS' && REDACT.has(toks[i-1].tag) && REDACT.has(toks[i+1].tag) && /^[,.\-\/'&:]+$/.test(toks[i].t)) { toks[i].tag = toks[i-1].tag; toks[i].strong = toks[i-1].strong; toks[i].role = toks[i-1].role; }
     return toks;
   }
 
@@ -390,10 +450,13 @@
   const PRIORITY = ['NAME', 'ID', 'DATE', 'PERSONAL', 'FACILITY', 'TIME', 'TEXT'];
   function spansOf(line, toks, zone) {
     const out = []; let cur = null;
+    // v12: every covered box carries a category: 'clinic' (clinic / hospital / company name), 'sonographer' (staff: operator, sonographer,
+    // referrer) or 'patient' (name, DOB, dates, IDs ...). A box never mixes categories, so each switch reveals exactly its own boxes.
+    const catOf = k => !REDACT.has(k.tag) ? '' : k.tag === 'FACILITY' ? 'clinic' : (k.tag === 'NAME' && k.role === 'staff') ? 'sonographer' : 'patient';
     for (const k of toks) {
-      const redact = REDACT.has(k.tag);
-      if (cur && cur.redact === redact) { cur.toks.push(k); continue; }
-      cur = {redact, toks: [k]}; out.push(cur);
+      const redact = REDACT.has(k.tag), cat = catOf(k);
+      if (cur && cur.redact === redact && cur.cat === cat) { cur.toks.push(k); continue; }
+      cur = {redact, cat, toks: [k]}; out.push(cur);
     }
     return out.map(sp => {
       const ws = sp.toks.map(k => k.w), x0 = Math.min(...ws.map(w => w.x)), y0 = Math.min(...ws.map(w => w.y));
@@ -401,7 +464,7 @@
       const tags = sp.toks.map(k => k.tag);
       const cls = sp.redact ? (PRIORITY.find(p => tags.includes(p)) || 'TEXT') : (tags.includes('LABEL') && !tags.some(t => t === 'MEAS' && /\d/.test(sp.toks[tags.indexOf(t)].u)) ? 'LABEL' : 'MEAS');
       return {x: x0, y: y0, w: x1 - x0, h: y1 - y0, text: sp.toks.map(k => k.t).join(' '), redact: sp.redact, strong: sp.redact ? sp.toks.some(k => k.strong) : false,
-              cls, zone, conf: Math.round(Math.min(...ws.map(w => w.conf == null ? 100 : w.conf))), tags, whys: sp.toks.map(k => k.why), ws};
+              cls, cat: sp.redact ? sp.cat : null, zone, conf: Math.round(Math.min(...ws.map(w => w.conf == null ? 100 : w.conf))), tags, whys: sp.toks.map(k => k.why), ws};
     });
   }
 
@@ -420,13 +483,38 @@
       const zone = zoneOf(line, ctx);
       spans.push(...spansOf(line, tagLine(line, zone), zone));
     }
+    return bridgeSpans(spans);
+  }
+  // v12: the same bridge across phrases: OCR often splits 'Window   to the   Womb' into separate phrases at wide header spacing.
+  // covered | connector words only | covered, on one row and close together -> one continuous clinic box, nothing stranded.
+  function bridgeSpans(spans) {
+    const nameish = s => s.redact && /^(TEXT|NAME|FACILITY)$/.test(s.cls);
+    const connOnly = s => !s.redact && String(s.text).split(/\s+/).every(w => CONNECT.test(bare(w) || w));
+    const sameRow = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5 * Math.min(a.h, b.h);
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const a of spans) {
+        if (!nameish(a)) continue;
+        const right = spans.filter(s => s !== a && sameRow(a, s) && s.x >= a.x + a.w - 2).sort((p, q) => p.x - q.x);
+        let k = 0, prev = a; const mid = [];
+        while (k < right.length && connOnly(right[k]) && mid.length < 3 && right[k].x - (prev.x + prev.w) < Math.max(prev.h, right[k].h) * 3) { mid.push(right[k]); prev = right[k]; k++; }
+        const b = right[k];
+        if (!mid.length || !b || !nameish(b) || b.x - (prev.x + prev.w) > Math.max(prev.h, b.h) * 3) continue;
+        const all = [a, ...mid, b], personal = (a.cls === 'NAME' && a.strong && (a.whys || []).some(y => /label|person|dicom/.test(y))) || (b.cls === 'NAME' && b.strong && (b.whys || []).some(y => /label|person|dicom/.test(y)));
+        const x0 = Math.min(...all.map(s => s.x)), y0 = Math.min(...all.map(s => s.y)), x1 = Math.max(...all.map(s => s.x + s.w)), y1 = Math.max(...all.map(s => s.y + s.h));
+        const m = {...a, x: x0, y: y0, w: x1 - x0, h: y1 - y0, text: all.map(s => s.text).join(' '), redact: true, strong: true,
+                   cls: personal ? a.cls : 'FACILITY', cat: personal ? a.cat : 'clinic', tags: all.flatMap(s => s.tags || []), whys: [...all.flatMap(s => s.whys || []), 'bridged'], ws: all.flatMap(s => s.ws || [])};
+        for (const s of all) spans.splice(spans.indexOf(s), 1);
+        spans.push(m); changed = true; break;
+      }
+    }
     return spans;
   }
   // quick string-level helper for tests: classify('Name: MENSAH, AKOSUA', 'band') -> [{text, redact, cls}]
   function classifyText(text, zone) {
     let x = 0; const words = String(text).split(/\s+/).filter(Boolean).map(t => { const w = {text: t, x, y: 0, w: t.length * 10, h: 14, conf: 95}; x += t.length * 10 + 6; return w; });
     const line = {x: 0, y: 0, w: x, h: 14, words};
-    return spansOf(line, tagLine(line, zone || 'sector'), zone || 'sector').map(s => ({text: s.text, redact: s.redact, cls: s.cls, strong: s.strong}));
+    return spansOf(line, tagLine(line, zone || 'sector'), zone || 'sector').map(s => ({text: s.text, redact: s.redact, cls: s.cls, strong: s.strong, cat: s.cat}));
   }
   root.ScanClassifier = {classify, classifyText, groupLines, zoneOf, inKeep, isFacility, KEEP, NAMES, isBrand};
 })(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this));

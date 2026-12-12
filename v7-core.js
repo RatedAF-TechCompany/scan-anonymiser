@@ -111,7 +111,7 @@
             while (b < ws.length - 1 && inName(ws[b+1]) && !used.has(ws[b+1]._k)) b++;
           }
           const span = ws.slice(a, b + 1); span.forEach(w => used.add(w._k));
-          out.push({...union(span), text: span.map(w => w.text).join(' '), redact: true, strong: true, cls: hit.kind, why: 'dicom-tag', tag: hit.src, conf: Math.max(...span.map(w => w.conf || 0))});
+          out.push({...union(span), text: span.map(w => w.text).join(' '), redact: true, strong: true, cls: hit.kind, cat: hit.kind === 'FACILITY' ? 'clinic' : /^(ReferringPhysicianName|PerformingPhysicianName|OperatorsName)$/.test(hit.src) ? 'sonographer' : 'patient', why: 'dicom-tag', tag: hit.src, conf: Math.max(...span.map(w => w.conf || 0))});
           break;
         }
       }
