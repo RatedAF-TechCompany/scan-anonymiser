@@ -507,6 +507,12 @@ body:not(.has-images) main{margin-top:-24px;position:relative;z-index:1}
 #drop .c{display:none}
 @media (hover:hover){#drop:hover{background:#F6F9FF}}
 #drop.drag,#drop:active{background:var(--tint);border-style:solid}
+
+/* ---------- v11: drag and drop ---------- */
+#drop *{pointer-events:none}
+#dropErr{display:flex;flex-direction:column;gap:8px;margin-top:16px;text-align:left}
+#dropErr[hidden],#dropErr:empty,body.has-images #dropErr{display:none}
+body.dragging.has-images::after{content:"";position:fixed;inset:8px;border:2px dashed var(--blue);border-radius:var(--r-card);pointer-events:none;z-index:60}
 .ic.up{width:56px;height:56px;padding:15px;margin-bottom:12px;border-radius:50%;background:var(--tint);color:var(--blue);stroke:var(--blue);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .dz-title{font-size:clamp(1.5rem,3.4vw,2rem);font-weight:300;letter-spacing:-.02em;line-height:1.2;color:var(--ink)}
 .dz-or{display:inline-flex;margin-top:14px;padding:14px 18px;border:1px solid var(--blue);color:var(--blue);font-size:1rem;line-height:1.2}
@@ -816,6 +822,7 @@ footer.sitefoot nav.foot-guides a{color:var(--grey);font-size:.9375rem}
     <span class="dz-fmt" aria-hidden="true">JPG <i>/</i> PNG <i>/</i> HEIC <i>/</i> MP4 <i>/</i> MOV <i>/</i> DICOM</span>
     <input id="file" type="file" multiple accept="image/*,video/*,.mp4,.m4v,.mov,.webm,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
   </div>
+  <div id="dropErr" role="alert" aria-live="assertive" hidden></div>
   <div class="group">
     <div class="rowhead"><span class="label" id="imgCount"></span><button id="bAdd">Add more</button></div>
     <div id="thumbs" class="rb" hidden><div id="thumbsIn" class="rb-inner"></div></div>
@@ -1115,21 +1122,71 @@ function assess(img) {
 }
 
 // ---------- decoding ----------
+// ---------- v11: what a file really is, from its first bytes (names and MIME types are often missing or generic) ----------
+const _asc = (h, a, b) => String.fromCharCode(...h.slice(a, b));
+function sniffKind(h) {   // h: first 144 bytes. -> {kind: 'dicom'|'heic'|'image'|'video'|null, sub, mime, explicit}
+  if (!h || h.length < 4) return {kind: null};
+  if (h.length >= 132 && _asc(h, 128, 132) === 'DICM') return {kind: 'dicom', sub: 'DICOM'};
+  if (h[0] === 0xFF && h[1] === 0xD8 && h[2] === 0xFF) return {kind: 'image', sub: 'JPEG', mime: 'image/jpeg'};
+  if (h[0] === 0x89 && _asc(h, 1, 4) === 'PNG') return {kind: 'image', sub: 'PNG', mime: 'image/png'};
+  if (_asc(h, 0, 3) === 'GIF') return {kind: 'image', sub: 'GIF', mime: 'image/gif'};
+  if (_asc(h, 0, 2) === 'BM' && h.length > 14 && h[6] === 0 && h[7] === 0 && h[8] === 0 && h[9] === 0) return {kind: 'image', sub: 'BMP', mime: 'image/bmp'};
+  if (h.length >= 12 && _asc(h, 0, 4) === 'RIFF' && _asc(h, 8, 12) === 'WEBP') return {kind: 'image', sub: 'WEBP', mime: 'image/webp'};
+  if (h.length >= 12 && _asc(h, 4, 8) === 'ftyp') {
+    const b = _asc(h, 8, 12);
+    if (/^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(b)) return {kind: 'heic', sub: 'HEIC'};
+    if (/^avi[fs]$/.test(b)) return {kind: 'image', sub: 'AVIF', mime: 'image/avif'};
+    return b === 'qt  ' ? {kind: 'video', sub: 'MOV', mime: 'video/quicktime'} : {kind: 'video', sub: 'MP4', mime: 'video/mp4'};
+  }
+  if (h.length >= 8 && /^(moov|mdat|free|wide|skip|pnot)$/.test(_asc(h, 4, 8))) return {kind: 'video', sub: 'MOV', mime: 'video/quicktime'};   // QuickTime without ftyp
+  if (h[0] === 0x1A && h[1] === 0x45 && h[2] === 0xDF && h[3] === 0xA3) return {kind: 'video', sub: 'WEBM', mime: 'video/webm'};
+  // DICOM Part-10 without the 128-byte preamble: starts with a group 0002 / 0008 element (little endian)
+  if (h.length >= 12 && (h[0] === 0x08 || h[0] === 0x02) && h[1] === 0 && h[3] === 0 && [0x00, 0x05, 0x08, 0x16, 0x18, 0x20, 0x30, 0x60, 0x70].includes(h[2])) {
+    const vr = _asc(h, 4, 6);
+    if (/^(CS|UL|UI|LO|SH|PN|DA|TM|DT|AE|AS|IS|DS|LT|ST|UN|US|SS|OB|OW|SQ)$/.test(vr)) return {kind: 'dicom', sub: 'DICOM', explicit: true};
+    const len = h[4] | (h[5] << 8) | (h[6] << 16) | (h[7] << 24);
+    if (len >= 0 && len < 4096 && len % 2 === 0) return {kind: 'dicom', sub: 'DICOM'};
+  }
+  return {kind: null};
+}
+const fileExt = n => { const m = /\.([A-Za-z0-9]{1,5})$/.exec(String(n || '')); return m ? m[1].toLowerCase() : ''; };
+const KNOWN_EXT = /^(dcm|dicom|dic|ima|jpe?g|jfif|png|gif|bmp|webp|avif|heic|heif|mp4|m4v|mov|qt|webm|mkv|3gp)$/;
+async function sniffFile(f) { try { return sniffKind(new Uint8Array(await f.slice(0, 144).arrayBuffer())); } catch { return {kind: null}; } }
+// Walks dropped folders (FileSystemEntry objects, taken synchronously in the drop event). Only recognised scans are returned.
+const FOLDER_MAX_FILES = 400, FOLDER_MAX_DEPTH = 6;
+async function filesFromEntries(entries) {
+  const out = [], seen = {n: 0}; let skipped = 0;
+  const readAll = r => new Promise((res, rej) => { const all = []; (function more() { r.readEntries(b => { if (!b.length) res(all); else { all.push(...b); more(); } }, rej); })(); });
+  async function walk(en, depth, fromDir) {
+    if (seen.n >= FOLDER_MAX_FILES) { skipped++; return; }
+    try {
+      if (en.isDirectory) { if (depth > FOLDER_MAX_DEPTH) return; for (const k of await readAll(en.createReader())) await walk(k, depth + 1, true); return; }
+      if (!en.isFile) return;
+      const f = await new Promise((res, rej) => en.file(res, rej)); seen.n++;
+      if (fromDir && (/^(DICOMDIR|\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(f.name) || f.size < 64)) { skipped++; return; }
+      if (fromDir && !(await sniffFile(f)).kind && !KNOWN_EXT.test(fileExt(f.name))) { skipped++; return; }
+      out.push(f);
+    } catch (e) { skipped++; }
+  }
+  for (const en of entries) await walk(en, 0, !!en.isDirectory);
+  return {files: out, skipped};
+}
 async function decodeFile(file) {
-  const head = new Uint8Array(await file.slice(0, 132).arrayBuffer());
-  const isDicm = head.length >= 132 && String.fromCharCode(...head.slice(128, 132)) === 'DICM';
-  const ext = (file.name.split('.').pop() || '').toLowerCase();
-  const isHeic = /heic|heif/.test(file.type) || ext === 'heic' || ext === 'heif' || isHeicMagic(head);
-  if (isDicm || ext === 'dcm' || ext === 'dicom' || file.type === 'application/dicom') return decodeDicom(new Uint8Array(await file.arrayBuffer()), isDicm);
-  if (/^video\//.test(file.type) || /^(mp4|m4v|mov|qt|webm|mkv|3gp)$/.test(ext)) return decodeVideo(file, ext);
+  const head = new Uint8Array(await file.slice(0, 144).arrayBuffer());
+  const sk = sniffKind(head), isDicm = head.length >= 132 && _asc(head, 128, 132) === 'DICM';
+  const ext = fileExt(file.name), type = file.type || '';
+  // v11: the first bytes decide; the name and the MIME type are only used when the bytes are not recognised
+  const isHeic = sk.kind === 'heic' || (!sk.kind && (/heic|heif/.test(type) || ext === 'heic' || ext === 'heif'));
+  if (sk.kind === 'dicom' || (!sk.kind && (ext === 'dcm' || ext === 'dicom' || ext === 'dic' || type === 'application/dicom'))) return decodeDicom(new Uint8Array(await file.arrayBuffer()), isDicm, !!sk.explicit);
   if (isHeic) {
     try { return {canvas: bitmapToCanvas(await createImageBitmap(file, {imageOrientation:'from-image'})), kind:'HEIC'}; } catch { /* use heic2any */ }
     await loadScript('vendor/heic2any.min.js');
     let out = await window.heic2any({blob: file, toType: 'image/png'}); if (Array.isArray(out)) out = out[0];
     return {canvas: bitmapToCanvas(await createImageBitmap(out)), kind:'HEIC'};
   }
-  try { return {canvas: bitmapToCanvas(await createImageBitmap(file, {imageOrientation:'from-image'})), kind: (file.type.split('/')[1]||ext||'image').toUpperCase()}; }
-  catch (e) { throw new Error("This file isn't an image or video this browser can open. Use JPG, PNG, WebP, HEIC, MP4, MOV, WebM or DICOM."); }
+  if (sk.kind === 'video' || (!sk.kind && (/^video\//.test(type) || /^(mp4|m4v|mov|qt|webm|mkv|3gp)$/.test(ext)))) return decodeVideo(file, ext || (sk.sub || '').toLowerCase(), sk.mime);
+  try { return {canvas: bitmapToCanvas(await createImageBitmap(file, {imageOrientation:'from-image'})), kind: (sk.sub || (/^image\//.test(type) && type.split('/')[1]) || ext || 'image').toUpperCase()}; }
+  catch (e) { throw new Error("This file isn't a scan this browser can open. Use DICOM, JPG, PNG, WebP, HEIC, MP4, MOV or WebM."); }
 }
 // ---------- v6: video files (decoded by the browser, never uploaded) ----------
 const VIDEO_MAX_S = 120;
@@ -1151,15 +1208,15 @@ async function seekVideo(v, t) {
   if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2) return;
   const p = once(v, 'seeked', 10000); v.currentTime = t; await p;
 }
-async function decodeVideo(file, ext) {
-  const url = URL.createObjectURL(file), v = makeVideoEl(url);
+async function decodeVideo(file, ext, mime) {
+  const url = URL.createObjectURL(!file.type && mime ? file.slice(0, file.size, mime) : file), v = makeVideoEl(url);   // v11: a file with no type gets the one its bytes show
   const fail = msg => { v.remove(); URL.revokeObjectURL(url); return new Error(msg); };
   try { if (v.readyState < 1) await once(v, 'loadedmetadata', 20000); }
   catch { throw fail("This browser can't open this video. Use MP4 (H.264), or export the clip again from the phone or the machine."); }
   let d = v.duration;
   if (!isFinite(d)) { try { const p = once(v, 'durationchange', 8000); v.currentTime = 1e7; await p; d = v.duration; } catch {} }   // some WebM files only learn their length at the end
   if (!isFinite(d) || d <= 0) throw fail("This video's length can't be read. Export it again as MP4 and add it once more.");
-  if (d > VIDEO_MAX_S + 0.5) throw fail(`This video is ${fmtT(d)} long. Videos up to ${fmtT(VIDEO_MAX_S)} work: trim it, then add it again.`);
+  if (d > VIDEO_MAX_S + 0.5) throw fail(`This video is ${fmtT(d)} long. Videos up to ${fmtT(VIDEO_MAX_S)} work. Trim it (Windows: Photos or Clipchamp, Mac: QuickTime), then add it again.`);
   if (!v.videoWidth || !v.videoHeight) throw fail('This file has no picture track.');
   try { await seekVideo(v, 0); } catch {}
   if (v.readyState < 2) { try { await once(v, 'loadeddata', 10000); } catch { throw fail("This video couldn't be decoded in this browser. Use MP4 (H.264)."); } }
@@ -1177,9 +1234,9 @@ function loadScript(src) { return scriptCache[src] ||= new Promise((res, rej) =>
 
 const TS_NAMES = {'1.2.840.10008.1.2':'Implicit VR Little Endian','1.2.840.10008.1.2.1':'Explicit VR Little Endian','1.2.840.10008.1.2.2':'Explicit VR Big Endian','1.2.840.10008.1.2.1.99':'Deflated','1.2.840.10008.1.2.4.50':'JPEG Baseline','1.2.840.10008.1.2.4.51':'JPEG Extended (12-bit)','1.2.840.10008.1.2.4.57':'JPEG Lossless','1.2.840.10008.1.2.4.70':'JPEG Lossless SV1','1.2.840.10008.1.2.4.80':'JPEG-LS Lossless','1.2.840.10008.1.2.4.81':'JPEG-LS Near-lossless','1.2.840.10008.1.2.4.90':'JPEG 2000 Lossless','1.2.840.10008.1.2.4.91':'JPEG 2000','1.2.840.10008.1.2.5':'RLE Lossless','1.2.840.10008.1.2.4.100':'MPEG2','1.2.840.10008.1.2.4.102':'MPEG-4','1.2.840.10008.1.2.4.201':'HTJ2K'};
 const UNCOMPRESSED = ['1.2.840.10008.1.2','1.2.840.10008.1.2.1','1.2.840.10008.1.2.2'];
-async function decodeDicom(bytes, hasPreamble) {
+async function decodeDicom(bytes, hasPreamble, explicitVR) {
   let ds;
-  try { ds = hasPreamble ? dicomParser.parseDicom(bytes) : dicomParser.parseDicom(bytes, {TransferSyntaxUID: '1.2.840.10008.1.2'}); }
+  try { ds = hasPreamble ? dicomParser.parseDicom(bytes) : dicomParser.parseDicom(bytes, {TransferSyntaxUID: explicitVR ? '1.2.840.10008.1.2.1' : '1.2.840.10008.1.2'}); }
   catch (e) { throw new Error('This DICOM file could not be read (' + (e.exception || e.message || e) + ').'); }
   const ts = (ds.string('x00020010') || '1.2.840.10008.1.2').replace(/\0/g,'').trim();
   const rows = ds.uint16('x00280010'), cols = ds.uint16('x00280011');
@@ -1338,6 +1395,7 @@ function inCone(img, r) {
 // ---------- adding images (optimistic: a placeholder thumbnail appears at once) ----------
 async function addFiles(files, ev) {
   const arr = [...files]; if (!arr.length) return;
+  if (loadErrors) { loadErrors = ''; renderStatus(); }   // v11: the last message goes when new files arrive
   const rec = {t0: ev && ev.timeStamp > 0 && ev.timeStamp <= performance.now() ? ev.timeStamp : performance.now(), n: arr.length}; perf.drops.push(rec);
   const errs = [], ph = arr.map(f => ({id: ++uid, label: f.name, loading: true}));
   state.pending.push(...ph); renderThumbs();
@@ -2162,6 +2220,7 @@ function renderStatus() {
     }
   }
   $('status').innerHTML = loadErrors + parts.join('');
+  const de = $('dropErr'); de.innerHTML = state.images.length ? '' : loadErrors; de.hidden = !de.innerHTML;
 }
 let lastSelId = null;
 const CLS_NAME = {NAME: 'Name', ID: 'ID', DATE: 'Date', TIME: 'Time', FACILITY: 'Clinic', PERSONAL: 'Personal', TEXT: 'Header', MARK: 'Mark', MEAS: 'Kept', LABEL: 'Kept'};
@@ -2241,9 +2300,46 @@ const drop = $('drop'), fileIn = $('file');
 drop.onclick = () => fileIn.click(); $('bAdd').onclick = () => fileIn.click();
 drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } };
 fileIn.onchange = e => { addFiles(fileIn.files, e); fileIn.value = ''; };
-['dragenter','dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); drop.classList.add('drag'); }));
-['dragleave','drop'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); if (t === 'drop' || e.target === drop) drop.classList.remove('drag'); }));
-document.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files, e); });
+// v11: on a computer the Choose files dialog shows every file (scanner exports often have no extension); phones keep the photo / video filter
+try { if (window.matchMedia('(pointer:fine)').matches) fileIn.removeAttribute('accept'); } catch {}
+// v11: drag and drop. Only file drags light up the zone. dropEffect is 'copy'. A depth counter (not e.target) decides when the drag has
+// left, so moving over the zone's children never flickers. The page-level guard stops the browser opening a dropped file.
+const dragHasFiles = dt => !!dt && [...(dt.types || [])].includes('Files');
+const inTextField = t => !!(t && t.closest && t.closest('input:not([type=file]),textarea,[contenteditable="true"]'));
+let dragDepth = 0;
+const dragShow = on => { if (!on) dragDepth = 0; drop.classList.toggle('drag', on); document.body.classList.toggle('dragging', on); };
+document.addEventListener('dragenter', e => { if (!dragHasFiles(e.dataTransfer)) return; e.preventDefault(); dragDepth++; dragShow(true); });
+document.addEventListener('dragover', e => {
+  if (!dragHasFiles(e.dataTransfer)) { if (!inTextField(e.target)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'; } return; }
+  e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (!drop.classList.contains('drag')) dragShow(true);
+});
+document.addEventListener('dragleave', e => {
+  if (!dragHasFiles(e.dataTransfer)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  const out = e.relatedTarget === null && (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight);
+  if (!dragDepth || out) dragShow(false);
+});
+['dragend', 'blur'].forEach(t => window.addEventListener(t, () => dragShow(false)));
+document.addEventListener('drop', e => {
+  dragShow(false);
+  const dt = e.dataTransfer; if (!dt) return;
+  if (!dragHasFiles(dt) && inTextField(e.target)) return;           // text dropped into a text box keeps working
+  e.preventDefault();                                               // never let the browser open or navigate to the dropped file
+  const files = [...dt.files];
+  const entries = [...(dt.items || [])].map(i => i.kind === 'file' && i.webkitGetAsEntry ? i.webkitGetAsEntry() : null).filter(Boolean);   // must be read now, not after an await
+  if (entries.some(en => en.isDirectory)) addFolder(entries, e);
+  else if (files.length) addFiles(files, e);
+  else setLoadErrors(["Nothing to add. Drag scan files from your computer (a picture or link from a web page can't be used)."]);
+});
+async function addFolder(entries, ev) {
+  const ph = {id: ++uid, label: 'folder', loading: true}; state.pending.push(ph); renderThumbs();
+  let r = {files: [], skipped: 0};
+  try { r = await filesFromEntries(entries); } catch (e) { console.error(e); }
+  state.pending = state.pending.filter(p => p !== ph); renderThumbs();
+  if (!r.files.length) { setLoadErrors(["No scans found in that folder. It needs DICOM, JPG, PNG, HEIC, MP4 or MOV files."]); return; }
+  if (r.skipped) chip(`${r.files.length} scan${r.files.length === 1 ? '' : 's'} added, ${r.skipped} other file${r.skipped === 1 ? '' : 's'} skipped`);
+  await addFiles(r.files, ev);
+}
 document.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) addFiles(f, e); });
 let rzT = null; window.addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(() => { draw(); releaseZ(); }, 60); });
 
@@ -2577,7 +2673,7 @@ if (location.protocol === 'file:') loadErrors = '<div class="alert b load">Opene
 setPreviewBtn(); showOut(); refreshAll();
 window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, resetApp, downloadAll, perf, flags: {get pixelWorker() { return !pwBroken; }},
   encodeVideo, videoOutSize, play, pause, scrubTo, player: P, get ready() { return ready; },
-  encodeGif, autoCropRect, applyAutoCrop, undo: () => $('bUndo').click(), hist, setMode, showOut};
+  encodeGif, autoCropRect, applyAutoCrop, undo: () => $('bUndo').click(), hist, setMode, showOut, sniffKind, filesFromEntries, decodeFile};
 // v7: offline app. The service worker only caches this folder's own files (see sw.js).
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !window.__noSW) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', {scope: './'}).then(r => { window.__swReg = r; }, e => { window.__swErr = String(e && e.message || e); }); });
