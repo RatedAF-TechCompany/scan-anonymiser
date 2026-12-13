@@ -767,6 +767,29 @@ footer.sitefoot nav.foot-guides a{color:var(--grey);font-size:.9375rem}
 /* ---------- v12: blank-out switches ---------- */
 #blankCard .hint{margin-top:4px}
 body:not(.has-images) #blankCard{display:none}
+
+/* ---------- v13: declutter ---------- */
+.hero-cta{display:none}
+.rowhead .rh-btns{display:flex;gap:var(--s1)}
+#wmCard .wm-opts{display:flex;flex-direction:column;gap:var(--s1);margin-top:var(--s1)}
+#wmCard:not(.on) .wm-opts{display:none}
+#wmCard .field2{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;gap:var(--s1)}
+#wmCard .field2 > span{font-size:13px;color:var(--mut-fg,#555)}
+#wmCard .seg button{padding:0 6px;min-width:0}
+.v13-hide{display:none!important}
+.stage .sctl button,.sctl button{width:48px;min-width:48px;min-height:48px;height:48px}
+.info-btn{min-height:48px}
+#bUndo:disabled{color:#6B6B6B;border-color:#BDBDBD}
+body.dock-side.has-images{padding-bottom:0}
+body.has-images:not(.dock-side) .stage,body.has-images:not(.dock-side) .player{scroll-margin-bottom:calc(var(--dock-h) + 12px)}
+@media (max-width:600px){:root{--dock-h:calc(32px + 56px + 4px)}}
+body.dock-side.has-images footer.sitefoot{padding-bottom:32px}
+body.dock-side.has-images .totop{bottom:16px}
+body.dock-side #dock{position:sticky;top:12px;left:auto;right:auto;bottom:auto;padding:0;box-shadow:none;background:transparent;z-index:5}
+body.dock-side #dock .dock-in{display:block!important;padding:0;max-width:none;margin:0}
+body.dock-side #dock .dock-btns{display:grid;grid-template-columns:1fr;gap:8px}
+body.dock-side #dock .dock-note{display:none!important}
+@media (max-width:600px){#dock .dock-btns{display:grid!important;grid-template-columns:1fr 1fr;gap:8px}#dock .dock-btns button{width:100%;min-width:0;padding:0 8px}}
 </style>
 </head>
 <body>
@@ -810,7 +833,6 @@ body:not(.has-images) #blankCard{display:none}
 <div class="titleblock">
   <h1 class="hero-h">Just Remove Names</h1>
   <p id="title">Hide patient details</p>
-  <button type="button" class="btn-link restart" id="bStartAgain">Start again with new scans</button>
   <p class="sub" id="sub">Black out names and dates on your scans, right on your device.</p>
   <div class="hero-cta">
     <button type="button" class="btn-o" id="heroPick">Choose scans</button>
@@ -828,7 +850,7 @@ body:not(.has-images) #blankCard{display:none}
   </div>
   <div id="dropErr" role="alert" aria-live="assertive" hidden></div>
   <div class="group">
-    <div class="rowhead"><span class="label" id="imgCount"></span><button id="bAdd">Add more</button></div>
+    <div class="rowhead"><span class="label" id="imgCount"></span><span class="rh-btns"><button id="bAdd">Add more</button><button type="button" id="bStartAgain" title="Clear everything and start with new scans">Start again</button></span></div>
     <div id="thumbs" class="rb" hidden><div id="thumbsIn" class="rb-inner"></div></div>
   </div>
 
@@ -875,15 +897,15 @@ body:not(.has-images) #blankCard{display:none}
 </main>
 
 <aside aria-label="Settings">
-  <div class="card">
-    <h2>Cover bands</h2>
-    <div class="sl"><span>Top</span><input type="range" id="bTop" min="0" max="40" step="0.5" aria-label="Top band"><span id="vTop"></span></div>
-    <div class="sl"><span>Bottom</span><input type="range" id="bBottom" min="0" max="40" step="0.5" aria-label="Bottom band"><span id="vBottom"></span></div>
-  </div>
 
-  <div class="card">
-    <h2>Watermark</h2>
-    <input type="text" id="wmText" placeholder="@yourhandle" maxlength="60" aria-label="Watermark text">
+  <div class="card" id="wmCard">
+    <label class="chk-row"><span><b>Watermark</b></span><input type="checkbox" class="switch" id="wmOn"></label>
+    <input type="text" id="wmText" placeholder="Your name or @handle" maxlength="60" aria-label="Watermark text">
+    <div class="wm-opts">
+      <div class="field2"><span>Position</span><div class="seg" id="wmPos" role="group" aria-label="Watermark position"><button data-v="auto" title="Away from text and measurements">Auto</button><button data-v="bl" aria-label="Bottom left" title="Bottom left">&#8601;</button><button data-v="br" aria-label="Bottom right" title="Bottom right">&#8600;</button><button data-v="tl" aria-label="Top left" title="Top left">&#8598;</button><button data-v="tr" aria-label="Top right" title="Top right">&#8599;</button></div></div>
+      <div class="field2"><span>Size</span><div class="seg" id="wmSz" role="group" aria-label="Watermark size"><button data-v="2.5">S</button><button data-v="3.5">M</button><button data-v="5">L</button></div></div>
+      <div class="field2"><span>Strength</span><div class="seg" id="wmStr" role="group" aria-label="Watermark strength"><button data-v="30">Faint</button><button data-v="42">Soft</button><button data-v="65">Strong</button></div></div>
+    </div>
   </div>
 
   <div class="card" id="sizeCard">
@@ -891,15 +913,15 @@ body:not(.has-images) #blankCard{display:none}
     <div class="stack">
       <div class="seg sizes" id="aspect" role="group" aria-label="Output size"><button data-v="orig" title="Keep the shape">Original</button><button data-v="9:16" title="Stories and Reels">9:16</button><button data-v="1:1" title="Square">1:1</button><button data-v="4:5" title="Portrait post">4:5</button></div>
       <div class="seg" id="fmt" role="group" aria-label="Video format" hidden><button data-v="mp4">MP4</button><button data-v="gif">GIF</button></div>
-      <p class="hint" id="sizeHint">Black bars fill the space. Nothing is stretched.</p>
+      <p class="hint v13-hide" id="sizeHint">Black bars fill the space. Nothing is stretched.</p>
     </div>
   </div>
 
   <div class="card" id="blankCard">
     <h2>Blank out</h2>
-    <label class="chk-row"><span>Blank out clinic name</span><input type="checkbox" class="switch" id="blankClinic" checked></label>
-    <label class="chk-row"><span>Blank out sonographer's name</span><input type="checkbox" class="switch" id="blankSono" checked></label>
-    <p class="hint">Patient name, date of birth, dates and IDs are always covered. Applies to every image.</p>
+    <label class="chk-row"><span>Clinic name</span><input type="checkbox" class="switch" id="blankClinic" checked></label>
+    <label class="chk-row"><span>Sonographer's name</span><input type="checkbox" class="switch" id="blankSono" checked></label>
+    <p class="hint">Patient details are always covered.</p>
   </div>
 
   <details class="card" id="foundBox">
@@ -907,14 +929,15 @@ body:not(.has-images) #blankCard{display:none}
     <div class="inner">
       <div class="btns"><button id="bSugOn">Cover all</button><button id="bSugOff">Uncover all</button></div>
       <div id="sugs" class="rb empty"><div id="sugsIn" class="rb-inner"></div></div>
-      <p class="hint">The finder can miss small, faint or stylised text. Check every image by eye.</p>
-      <p class="hint legend"><span class="dot"></span> text <span class="dot heur"></span> text-like mark</p>
     </div>
   </details>
 
   <details class="card" id="more">
     <summary>More options</summary>
     <div class="inner">
+      <div class="sec">Cover bands (all images)</div>
+    <div class="sl"><span>Top</span><input type="range" id="bTop" min="0" max="40" step="0.5" aria-label="Top band"><span id="vTop"></span></div>
+    <div class="sl"><span>Bottom</span><input type="range" id="bBottom" min="0" max="40" step="0.5" aria-label="Bottom band"><span id="vBottom"></span></div>
       <div class="sec">This image</div>
       <label class="chk-row"><span>Separate masks</span><input type="checkbox" class="switch" id="ownLayout"></label>
       <div class="sl"><span>Left</span><input type="range" id="bLeft" min="0" max="40" step="0.5" aria-label="Left band"><span id="vLeft"></span></div>
@@ -922,19 +945,19 @@ body:not(.has-images) #blankCard{display:none}
       <div class="btns"><button id="bResetBands">Reset bands</button><button id="bClearBoxes">Clear boxes</button><button id="bRemove" class="wide">Remove image</button></div>
 
       <div class="sec">Text finder</div>
-      <label class="chk-row"><span>Scan automatically</span><input type="checkbox" class="switch" id="ocrAuto"></label>
+      <label class="chk-row v13-hide"><span>Scan automatically</span><input type="checkbox" class="switch" id="ocrAuto"></label>
       <label class="chk-row"><span>Two passes (slower)</span><input type="checkbox" class="switch" id="ocrThorough"></label>
-      <label class="chk-row"><span>Flag text-like marks</span><input type="checkbox" class="switch" id="heurOn"></label>
+      <label class="chk-row v13-hide"><span>Flag text-like marks</span><input type="checkbox" class="switch" id="heurOn"></label>
       <div class="field"><span class="hint">Sensitivity</span>
         <div class="seg" id="ocrSens" role="group" aria-label="Sensitivity"><button data-v="normal">Normal</button><button data-v="high">High</button></div>
       </div>
       <div class="btns"><button id="bOcr">Scan image</button><button id="bOcrAll">Scan all</button></div>
 
-      <div class="sec">Watermark</div>
-      <label class="chk-row"><span>Add watermark</span><input type="checkbox" class="switch" id="wmOn"></label>
+      <div class="v13-hide">
       <div class="field"><label class="hint" for="wmCorner">Corner</label><select id="wmCorner"><option value="auto">Auto (avoid text)</option><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option><option value="c">Centre</option></select></div>
       <div class="sl"><span>Size</span><input type="range" id="wmSize" min="1.5" max="10" step="0.5" aria-label="Watermark size"><span id="vWmSize"></span></div>
       <div class="sl"><span>Opacity</span><input type="range" id="wmOpacity" min="10" max="100" step="5" aria-label="Watermark opacity"><span id="vWmOp"></span></div>
+      </div>
     </div>
   </details>
 </aside>
@@ -1552,7 +1575,19 @@ function spansBase(t, words, weak) {
   }
   return spans;
 }
-function spansFor(t, words, weak) {   // v7: v6.1 rules (incl. video safe mode), then the DICOM file's own name, ID, dates and clinic, allowing OCR slips; weak reads count too
+const protectedWord = tx => ScanClassifier.inKeep(tx) || (/\d/.test(tx) && ScanClassifier.classifyText(tx, 'sector').some(s => !s.redact && /^(MEAS|LABEL)$/.test(s.cls)));   // v13: restored (labels, and readouts with numbers)
+// v13: the app's own watermark burned into an exported file is not patient text
+const OWN_WM = ['officeofnajib'];
+const wmNorm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function ownWmWord(tx) {
+  const n = wmNorm(tx); if (n.length < 4) return false;
+  const ts = [settings.wm && settings.wm.text, ...OWN_WM].map(wmNorm).filter(t => t.length >= 4);
+  return ts.some(t => t === n || (n.length >= 5 && t.includes(n)) || (n.length > t.length && n.includes(t) && n.length - t.length <= 2) || (n.length >= 6 && ScanV7.lev(n, t, 3) <= Math.max(1, Math.floor(t.length * 0.25))));
+}
+function spansFor(t, words, weak) {
+  const own = [...words, ...weak].filter(w => ownWmWord(w.text));
+  t._ownWm = own.map(w => ({x: w.x, y: w.y, w: w.w, h: w.h, text: w.text}));
+  if (own.length) { words = words.filter(w => !own.includes(w)); weak = weak.filter(w => !own.includes(w)); }   // v7: v6.1 rules (incl. video safe mode), then the DICOM file's own name, ID, dates and clinic, allowing OCR slips; weak reads count too
   let spans = spansBase(t, words, weak);
   if (t.tagTerms && t.tagTerms.length) {
     const tagSpans = ScanV7.matchTagTerms([...words, ...weak], t.tagTerms, protectedWord);
@@ -1577,6 +1612,7 @@ async function verifyMarks(img, heur, spans) {
       const id = cx.getImageData(0, 0, c.width, c.height); PixelCore.thresholdForOcr(id.data, 'bright', 150); cx.putImageData(id, 0, 0);
       const {data} = await w.recognize(c), text = String(data.text || '').replace(/\s+/g, ' ').trim();
       h.read = text;
+      if (img.tagTerms && img.tagTerms.length && /[A-Za-z0-9]{3}/.test(text) && ScanV7.matchTagTerms([{text, x: h.x, y: h.y, w: h.w, h: h.h, conf: data.confidence}], img.tagTerms).length) { h.verdict = 'cover'; h.vcls = 'NAME'; continue; }   // v13
       if (!/[A-Za-z0-9]{2}/.test(text) || data.confidence < 55) { if (h.w <= h.h * 1.4) h.verdict = 'keep'; continue; }   // unreadable: a lone glyph is left alone, anything longer follows the zone default
       const sp = ScanClassifier.classifyText(text, 'band'), red = sp.find(q => q.redact);
       if (red) { h.verdict = 'cover'; h.vcls = red.cls; } else h.verdict = 'keep';
@@ -1707,6 +1743,7 @@ function firstBoxes(img) {
   if (rec && rec.firstBoxesMs === undefined && img.dets.length) { rec.firstBoxesMs = -1; afterPaint(() => { rec.firstBoxesMs = since(rec.t0); }); }
 }
 function buildDets(img, spans, heur, failSafe) {
+  if (img._ownWm && img._ownWm.length && heur) heur = heur.filter(h => !img._ownWm.some(o => overlap({x: o.x - o.h * 0.3, y: o.y - o.h * 0.3, w: o.w + o.h * 0.6, h: o.h * 1.6}, h) > 0.3 * h.w * h.h));   // v13
   const keepR = spans.filter(x => !x.redact);
   const sameLine = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5 * Math.min(a.h, b.h);
   const rightLimit = x => { let lim = img.w; for (const k of keepR) if (sameLine(x, k) && k.x >= x.x + x.w - 1 && k.x < lim) lim = k.x; return lim; };
@@ -1744,12 +1781,30 @@ function buildDets(img, spans, heur, failSafe) {
     }
     return {x: x0, y: y0, w: x1 - x0, h: y1 - y0};
   };
-  return [...f.map(x => ({...x, src: 'ocr'})), ...hh].map(r => {
+  const dets = [...f.map(x => ({...x, src: 'ocr'})), ...hh].map(r => {
     const p = padClamp(r, padH(r, pad(r, img))), k = key(r), keep = !r.redact;
     const cat = keep ? null : (r.cat || (r.cls === 'FACILITY' ? 'clinic' : 'patient'));
     return {id: ++uid, key: k, src: r.src, text: r.text, conf: r.conf, cls: r.cls || 'TEXT', keep, cat, why: r.unread ? 'unread-mark' : (r.why || ''), user: user.has(k), on: user.has(k) ? user.get(k) : (!keep && !r.unread && catOn(cat)),
       raw: {x: r.x/img.w, y: r.y/img.h, w: r.w/img.w, h: r.h/img.h}, x: p.x/img.w, y: p.y/img.h, w: p.w/img.w, h: p.h/img.h};
   });
+  bridgeDets(img, dets, keepR); return dets;
+}
+function bridgeDets(img, dets, keepR) {   // v13b
+  const P = d => ({x: d.x * img.w, y: d.y * img.h, w: d.w * img.w, h: d.h * img.h});
+  const red = dets.filter(d => !d.keep);
+  for (const a of red) {
+    const A = P(a); let best = null;
+    for (const b of red) {
+      if (b === a) continue; const B = P(b), lh = Math.max(a.raw.h, b.raw.h) * img.h;
+      if (Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y) < 0.5 * Math.min(A.h, B.h)) continue;
+      const g = B.x - (A.x + A.w); if (g <= 0 || g >= 0.6 * lh) continue;
+      if (!best || B.x < best[1].x) best = [b, B];
+    }
+    if (!best) continue;
+    const B = best[1], gap = {x: A.x + A.w, y: Math.max(A.y, B.y), w: B.x - (A.x + A.w), h: Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y)};
+    if (keepR.some(k => overlap(k, gap) > 0)) continue;
+    a.w = (B.x - A.x) / img.w;
+  }
 }
 function pad(r, img) {
   const p = isVid(img) ? Math.max(8, r.h * 0.35) : Math.max(4, r.h * 0.35, Math.min(img.w, img.h) * 0.004);   // v6.1: video pad 8 px+ (hand shake, blur)
@@ -2408,6 +2463,24 @@ $('wmCorner').value = settings.wm.corner; $('wmCorner').onchange = e => { settin
 $('wmSize').value = settings.wm.size; $('vWmSize').textContent = settings.wm.size + '%'; $('wmSize').oninput = e => { settings.wm.size = parseFloat(e.target.value); $('vWmSize').textContent = settings.wm.size + '%'; wmChanged(); };
 $('wmOpacity').value = settings.wm.opacity; $('vWmOp').textContent = settings.wm.opacity + '%'; $('wmOpacity').oninput = e => { settings.wm.opacity = parseFloat(e.target.value); $('vWmOp').textContent = settings.wm.opacity + '%'; wmChanged(); };
 
+// ---------- v13: own watermark, restored tag helper, button groups ----------
+function v13Seg(id, ctl, ev) {   // square button group that drives a hidden native control (keeps the old ids and handlers)
+  const g = $(id), c = $(ctl); if (!g || !c) return;
+  const sync = () => { const v = String(c.value); let best = null, bd = 1e9;
+    for (const b of g.querySelectorAll('button')) { const d = Math.abs(parseFloat(b.dataset.v) - parseFloat(v)); const hit = b.dataset.v === v || (!isNaN(d) && d < bd); if (b.dataset.v === v) { best = b; bd = -1; } else if (hit && bd >= 0) { best = b; bd = d; } }
+    for (const b of g.querySelectorAll('button')) { const on = b === best; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } };
+  g.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; c.value = b.dataset.v; c.dispatchEvent(new Event(ev, {bubbles: true})); sync(); });
+  sync(); c.addEventListener(ev, sync);
+}
+const dockMQ = matchMedia('(min-width:900px)');   // v13b
+function placeDock() { const d = $('dock'), a = document.querySelector('aside'); if (!d || !a) return;
+  if (dockMQ.matches) { if (d.parentNode !== a) a.insertBefore(d, a.firstChild); document.body.classList.add('dock-side'); }
+  else { if (d.parentNode !== document.body) document.body.appendChild(d); document.body.classList.remove('dock-side'); } }
+dockMQ.addEventListener('change', placeDock); placeDock();
+v13Seg('wmPos', 'wmCorner', 'change'); v13Seg('wmSz', 'wmSize', 'input'); v13Seg('wmStr', 'wmOpacity', 'input');
+const v13WmCard = () => { const c = $('wmCard'); if (c) c.classList.toggle('on', $('wmOn').checked); };
+$('wmOn').addEventListener('change', v13WmCard); $('wmText').addEventListener('input', v13WmCard); v13WmCard();
+
 const drop = $('drop'), fileIn = $('file');
 drop.onclick = () => fileIn.click(); $('bAdd').onclick = () => fileIn.click();
 drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } };
@@ -2756,6 +2829,7 @@ async function makeOutputs(lbl, verb) {
 }
 async function createShareLink() {
   const btn = $('bShareLink'), lbl = $('bShareLbl');
+  if (downloadBusy && !shareBusy) { const sl = $('bShareLbl'); if (sl) sl.textContent = 'Creating link…'; for (let t = 0; downloadBusy && t < 1500; t++) await sleep(200); }   // v13b
   if (!state.images.length || shareBusy || downloadBusy || !window.JRNShare) return;
   if (shareLinkReady()) { JRNShare.request(outCache.files, {anonymised: true}); return; }   // already made for this batch: just show it
   shareBusy = true; btn.disabled = true; btn.setAttribute('aria-busy', 'true'); lbl.textContent = 'Creating link…';

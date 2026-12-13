@@ -88,6 +88,8 @@
   }
   const union = ws => { const x = Math.min(...ws.map(w => w.x)), y = Math.min(...ws.map(w => w.y)); return {x, y, w: Math.max(...ws.map(w => w.x + w.w)) - x, h: Math.max(...ws.map(w => w.y + w.h)) - y}; };
   // words: [{x,y,w,h,text,conf}] in image pixels. isProtected(text) -> true for measurements and keep-dictionary labels (never redacted).
+  // v13: OCR sometimes reads only the start of a long surname over speckle ('MENS' for MENSAH): accept a clear prefix of a name tag
+  const cutName = (s, t, n) => n === 1 && t.kind === 'NAME' && /^[A-Z]{4,}$/.test(s) && t.norm.length >= 6 && s.length >= 0.6 * t.norm.length && s.length < t.norm.length && t.norm.startsWith(s);
   function matchTagTerms(words, terms, isProtected) {
     if (!terms || !terms.length || !words.length) return [];
     const prot = isProtected || (() => false), out = [], used = new Set();
@@ -102,7 +104,7 @@
           if (n === 1 && prot(run[0].text)) continue;
           const s = N(run.map(w => w.text).join(''));
           if (s.length < 2) continue;
-          const hit = terms.find(t => (n === 1 || t.norm.length >= 5) && (t.norm.length >= 3 || /^[A-Z]{2}$/.test(s)) && tokenMatch(s, t.norm) && (n === 1 || !tokenMatch(N(run.slice(1).map(w => w.text).join('')), t.norm) || t.kind === 'DATE'));
+          const hit = terms.find(t => (n === 1 || t.norm.length >= 5) && (t.norm.length >= 3 || /^[A-Z]{2}$/.test(s)) && (tokenMatch(s, t.norm) || cutName(s, t, n)) && (n === 1 || !tokenMatch(N(run.slice(1).map(w => w.text).join('')), t.norm) || t.kind === 'DATE'));
           if (!hit) continue;
           let a = i, b = i + n - 1;
           if (hit.kind === 'FACILITY' && hit.words) {   // spread over the rest of the clinic's name on the same line
@@ -111,7 +113,8 @@
             while (b < ws.length - 1 && inName(ws[b+1]) && !used.has(ws[b+1]._k)) b++;
           }
           const span = ws.slice(a, b + 1); span.forEach(w => used.add(w._k));
-          out.push({...union(span), text: span.map(w => w.text).join(' '), redact: true, strong: true, cls: hit.kind, cat: hit.kind === 'FACILITY' ? 'clinic' : /^(ReferringPhysicianName|PerformingPhysicianName|OperatorsName)$/.test(hit.src) ? 'sonographer' : 'patient', why: 'dicom-tag', tag: hit.src, conf: Math.max(...span.map(w => w.conf || 0))});
+          const u = union(span); if (n === 1 && !tokenMatch(s, hit.norm) && cutName(s, hit, n)) u.w *= hit.norm.length / s.length;   // v13: the read lost the end of the name, so the box covers the rest
+          out.push({...u, text: span.map(w => w.text).join(' '), redact: true, strong: true, cls: hit.kind, cat: hit.kind === 'FACILITY' ? 'clinic' : /^(ReferringPhysicianName|PerformingPhysicianName|OperatorsName)$/.test(hit.src) ? 'sonographer' : 'patient', why: 'dicom-tag', tag: hit.src, conf: Math.max(...span.map(w => w.conf || 0))});
           break;
         }
       }
