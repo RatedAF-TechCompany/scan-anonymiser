@@ -143,6 +143,15 @@
   // v6.1 modes for small white-on-black text: 'adapt' (brighter than its neighbourhood -> black on white, handles grey
   // text on grey screens), 'stretch' (contrast stretch, then invert) and 'plain' (contrast stretch, not inverted).
   function thresholdForOcr(d, mode, T, w, h) {
+    if ((mode === 'localW' || mode === 'localD') && w && h) {   // v15: local contrast on luma, one polarity per pass (localW: light text on a dark or
+      // coloured background, e.g. white on a blue GE screen; localD: dark text on a light page). A pixel is ink when it is brighter (W) or darker (D)
+      // than its neighbourhood by more than C, whatever the background colour, glare or vignetting of a phone photo of a monitor.
+      const n = w * h, g = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const j = i * 4; g[i] = 0.299 * d[j] + 0.587 * d[j+1] + 0.114 * d[j+2]; }
+      const bl = boxBlur(g, w, h, Math.max(10, Math.round(Math.max(w, h) / 90))), C = T || 18;
+      for (let i = 0; i < n; i++) { const j = i * 4, df = mode === 'localW' ? g[i] - bl[i] : bl[i] - g[i], o = df > C ? 0 : 255; d[j] = d[j+1] = d[j+2] = o; }
+      return;
+    }
     let sum = 0; for (let i = 0; i < d.length; i += 64) sum += Math.max(d[i], d[i+1], d[i+2]);
     const light = sum / (d.length / 64) > 140;
     if ((mode === 'adapt' || mode === 'stretch' || mode === 'plain') && w && h) {
@@ -167,5 +176,49 @@
       d[i] = d[i+1] = d[i+2] = o;
     }
   }
-  root.PixelCore = {analyse, thresholdForOcr, textBlobs};
+  // v15: a form field box ('Name [Martini, Giancarlo]', 'Pat ID [EXETP...]') to the right of an identity label. g: luma of a crop, lab: the label's
+  // box in crop pixels. Traces the box's top and bottom borders (light or dark lines, or the edge of a filled box), following a slight tilt
+  // (phone photo of a monitor). Returns {x, y, w, h} in crop pixels, or null.
+  function findFieldBox(g, w, h, lab) {
+    const lh = Math.max(6, lab.h), cy = lab.y + lab.h / 2, x0 = Math.round(lab.x + lab.w);
+    const S = new Float32Array(w * h);
+    for (let y = 2; y < h - 2; y++) for (let x = 0; x < w; x++) { const i = y * w + x; S[i] = Math.abs(g[i - w] + g[i - 2 * w] - g[i + w] - g[i + 2 * w]) / 2; }
+    let mx = 0; for (let i = 0; i < S.length; i += 7) if (S[i] > mx) mx = S[i];
+    const T = Math.max(10, Math.min(28, mx * 0.22)), gapMax = Math.max(3, Math.round(lh * 0.35));
+    const trace = (sx, sy) => {
+      const pts = [];
+      for (const dir of [1, -1]) {
+        let y = sy, miss = 0;
+        for (let x = sx + (dir < 0 ? -1 : 0); x >= 0 && x < w; x += dir) {
+          let by = y, bv = -1; for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 2 || yy >= h - 2) continue; const v = S[yy * w + x]; if (v > bv) { bv = v; by = yy; } }
+          if (bv > T) { y = by; miss = 0; pts.push([x, y]); } else if (++miss > gapMax) break;
+        }
+      }
+      if (!pts.length) return null;
+      let a = w, b = -1, sy2 = 0; for (const [x, y] of pts) { if (x < a) a = x; if (x > b) b = x; sy2 += y; }
+      let ya = h, yb = 0; for (const [, y] of pts) { if (y < ya) ya = y; if (y > yb) yb = y; }
+      return {x0: a, x1: b, y: sy2 / pts.length, ya, yb, len: b - a};
+    };
+    const lines = [];
+    for (const f of [0.3, 0.8, 1.5, 2.5, 4]) {
+      const sx = Math.min(w - 1, Math.round(x0 + f * lh));
+      for (let y = 3; y < h - 3; y++) {
+        const v = S[y * w + sx]; if (v <= T || v < S[(y - 1) * w + sx] || v < S[(y + 1) * w + sx]) continue;
+        if (Math.abs(y - cy) < lh * 0.3 || Math.abs(y - cy) > lh * 2.4) continue;
+        if (lines.some(L => sx >= L.x0 && sx <= L.x1 && Math.abs(L.y - y) <= 2)) continue;
+        const L = trace(sx, y); if (L && L.len >= lh * 3) lines.push(L);
+      }
+    }
+    let best = null;
+    for (const t of lines) for (const b of lines) {
+      if (!(t.y < cy - lh * 0.25 && b.y > cy + lh * 0.25)) continue;
+      const sep = b.y - t.y; if (sep < lh * 0.8 || sep > lh * 3.6) continue;
+      const a = Math.max(t.x0, b.x0), e = Math.min(t.x1, b.x1), ov = e - a; if (ov < lh * 3 || ov < 0.7 * Math.min(t.len, b.len)) continue;
+      if (a > x0 + lh * 6 || e < x0) continue;
+      const score = ov - Math.max(0, a - x0) * 0.5;
+      if (!best || score > best.score) best = {score, x: Math.min(t.x0, b.x0), y: Math.min(t.ya, t.y), x1: Math.max(t.x1, b.x1), y1: Math.max(b.yb, b.y)};
+    }
+    return best ? {x: best.x, y: best.y, w: best.x1 - best.x, h: best.y1 - best.y} : null;
+  }
+  root.PixelCore = {analyse, thresholdForOcr, textBlobs, findFieldBox};
 })(typeof self !== 'undefined' ? self : this);

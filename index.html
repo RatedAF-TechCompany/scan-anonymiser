@@ -813,6 +813,13 @@ body.dock-side #undoBar{bottom:24px}
 #dock #bShareLink:disabled{background:#fff}
 @media (hover:hover){#dock #bShareLink:not(:disabled):hover{background:var(--tint,#E8F0FF)}}
 .jrn-share-exp{font-size:.875rem}
+
+/* ---------- v15: side panel. The whole panel is sticky; Download / Copy link sit at its top in normal flow and the cards scroll in their own
+   area underneath, so the buttons never overlap a card at any width (was: a transparent sticky block over the Watermark card on iPad) ---------- */
+.aside-scroll{display:flex;flex-direction:column;gap:16px;min-width:0}
+body.dock-side aside{position:sticky;top:12px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
+body.dock-side #dock{position:static;flex:none}
+body.dock-side .aside-scroll{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1 1 auto;padding:2px 2px 4px;margin:-2px -2px 0;scrollbar-width:thin}
 </style>
 </head>
 <body>
@@ -920,6 +927,7 @@ body.dock-side #undoBar{bottom:24px}
 </main>
 
 <aside aria-label="Settings">
+<div class="aside-scroll" id="asideScroll">
 
   <div class="card" id="wmCard">
     <label class="chk-row"><span><b>Watermark</b></span><input type="checkbox" class="switch" id="wmOn"></label>
@@ -983,6 +991,7 @@ body.dock-side #undoBar{bottom:24px}
       </div>
     </div>
   </details>
+</div>
 </aside>
 
 <div class="info-row" id="infoRow">
@@ -1537,10 +1546,23 @@ async function pumpOcr() {
 function live(img) { if (img === cur()) refreshAll(); else renderThumbBadgesOnly(); }
 function updateProgress(img) { const i = state.images.indexOf(img), el = $('thumbsIn').children[i]; if (el) { const p = el.querySelector('.tp'); if (p) p.style.width = Math.round(img.progress * 100) + '%'; } }
 
-function ocrPasses() {
+function ocrPasses(img) {
   const p = settings.ocr.thorough ? [['bright', 150], ['grey']] : [['bright', 150]];
   if (settings.ocr.sens === 'high') p.push(['bright', 110]);
+  if (img && screenLike(img)) return [['localW', 18], ['localD', 18], ['bright', 150]];   // v15: photos / captures of report screens: local contrast, both polarities
   return p;
+}
+// v15: a coloured or mid-tone picture (a GE report screen, a phone photo of a monitor) rather than a dark ultrasound frame
+function screenLike(img) {
+  if (img._screen != null) return img._screen;
+  try {
+    const S = Math.min(1, 160 / Math.max(img.w, img.h)), w = Math.max(1, Math.round(img.w * S)), h = Math.max(1, Math.round(img.h * S));
+    const {x} = scaledCanvas(img.canvas, w, h, true), d = x.getImageData(0, 0, w, h).data; let col = 0, mid = 0; const n = w * h;
+    for (let i = 0; i < d.length; i += 4) { const mx = Math.max(d[i], d[i+1], d[i+2]), mn = Math.min(d[i], d[i+1], d[i+2]), l = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
+      if (mx - mn > 60 && mx > 80) col++; else if (l > 90 && l < 235) mid++; }
+    img._screen = col / n > 0.10 || mid / n > 0.35;
+  } catch (e) { img._screen = false; }
+  return img._screen;
 }
 function dedupeWords(list) {
   const out = [];
@@ -1585,7 +1607,7 @@ function keepTok(tok) {
 }
 const positiveKeep = sp => /^(MEAS|LABEL)$/.test(sp.cls) && String(sp.text).split(/\s+/).every(keepTok);
 function spansBase(t, words, weak) {
-  const ctx = {W: t.w, H: t.h, inCone: r => inCone(t, r)};
+  const ctx = {W: t.w, H: t.h, inCone: r => inCone(t, r), screen: !!t._screen};
   // v10: video frames use the same name / date / ID rules as pictures. Everything outside the scan sector is treated like a banner:
   // names, dates, IDs and name-like words are covered, readouts, settings and labels are never covered because of where they sit.
   if (t.safe) ctx.zoneFn = r => (!inCone(t, r) || r.y < 0.16 * t.h || r.y + r.h > 0.94 * t.h) ? 'band' : 'sector';
@@ -1615,6 +1637,8 @@ function spansFor(t, words, weak) {
   t._ownWm = own.map(w => ({x: w.x, y: w.y, w: w.w, h: w.h, text: w.text}));
   if (own.length) { words = words.filter(w => !own.includes(w)); weak = weak.filter(w => !own.includes(w)); }   // v7: v6.1 rules (incl. video safe mode), then the DICOM file's own name, ID, dates and clinic, allowing OCR slips; weak reads count too
   let spans = spansBase(t, words, weak);
+  spans = spans.filter(sp => !(sp.redact && !sp.strong && sp.cls === 'NAME' && spans.some(k => !k.redact && k.idl && overlap(k, sp) > 0.6 * sp.w * sp.h)));   // v15
+  try { spans.push(...fieldBoxSpans(t, spans)); } catch (e) { console.error(e); }   // v15
   if (t.tagTerms && t.tagTerms.length) {
     const tagSpans = ScanV7.matchTagTerms([...words, ...weak], t.tagTerms, protectedWord);
     if (tagSpans.length) {
@@ -1623,6 +1647,28 @@ function spansFor(t, words, weak) {
     }
   }
   return spans;
+}
+// v15: GE / Philips style form field box beside an identity label ('Name [Martini, Giancarlo]', 'Pat ID [EXETP...]'): the whole box is
+// covered, tight to its border, even when the text inside it reads badly. Never a box that holds a kept readout (a table cell).
+function fieldBoxSpans(t, spans) {
+  const out = []; if (!t.canvas || !t._screen || !self.PixelCore || !PixelCore.findFieldBox) return out;   // only photos / captures of report screens have form field boxes
+  const keepR = spans.filter(s => !s.redact && !s.idl && /\d[.,]\d|\d\s*(mm|cm|ml|g|%|bpm|s)\b/i.test(s.text || ''));   // a real readout (a table cell), not OCR noise in the field
+  for (const s of spans) {
+    if (s.redact || !s.idl || !/^(NAME|ID|PERSONAL|DATE)$/.test(s.idl.kind)) continue;
+    const lws = (s.ws && s.ws.length) ? s.ws : [s], lh = Math.max(6, Math.min(...lws.map(w => w.h)));
+    const cx0 = Math.max(0, Math.floor(s.x - lh)), cy0 = Math.max(0, Math.floor(s.y + s.h / 2 - 2.6 * lh)), cx1 = Math.min(t.w, Math.ceil(s.x + s.w + 30 * lh)), cy1 = Math.min(t.h, Math.ceil(s.y + s.h / 2 + 2.6 * lh));
+    const cw = cx1 - cx0, ch = cy1 - cy0; if (cw < lh * 4 || ch < lh * 2) continue;
+    const d = t.canvas.getContext('2d', {willReadFrequently: true}).getImageData(cx0, cy0, cw, ch).data, g = new Float32Array(cw * ch);
+    for (let i = 0; i < g.length; i++) { const j = i * 4; g[i] = 0.299 * d[j] + 0.587 * d[j+1] + 0.114 * d[j+2]; }
+    const b = PixelCore.findFieldBox(g, cw, ch, {x: s.x - cx0, y: s.y + s.h / 2 - lh / 2 - cy0, w: s.w, h: lh}); if (!b) continue;
+    const r = {x: b.x + cx0, y: b.y + cy0, w: b.w, h: b.h};
+    if (r.w > t.w * 0.6 || keepR.some(k => overlap(k, r) > 0.4 * k.w * k.h)) continue;
+    { const lc = s.y + s.h / 2, rc = r.y + r.h / 2, lx1 = s.x + s.w;   // the box sits on the label's own row, right after it, about one text line tall
+      if (Math.abs(rc - lc) > 0.6 * lh || r.h > 3.2 * lh || r.x < lx1 - 0.6 * lh || r.x > lx1 + 6 * lh) continue; }
+    const cls = s.idl.kind === 'PERSONAL' ? 'PERSONAL' : s.idl.kind;
+    out.push({...r, text: 'box after ' + s.text, redact: true, strong: true, cls, cat: s.idl.role === 'staff' ? 'sonographer' : 'patient', zone: s.zone, conf: 90, tags: [cls], whys: ['field-box'], why: 'field-box', tight: true, ws: []});
+  }
+  return out;
 }
 // v10: look at one 'unread' text-like mark on its own (single-line mode, enlarged), and decide what it is
 async function verifyMarks(img, heur, spans) {
@@ -1660,7 +1706,7 @@ async function findText(img) {
   img.progress = 0.12; updateProgress(img);
   try {
     if (window.__forceOcrFail) throw new Error('OCR disabled for testing');
-    await readWords(img, ocrPasses(), (k, n, words, weak) => {
+    await readWords(img, ocrPasses(img), (k, n, words, weak) => {
       spans = spansFor(img, words, weak); img.dets = buildDets(img, spans, heur); firstBoxes(img);   // boxes appear as each pass finishes
       img.progress = 0.12 + 0.88 * (k + 1) / n; live(img);
     }, {img, base: 0.12, span: 0.88});
@@ -1776,11 +1822,11 @@ function buildDets(img, spans, heur, failSafe) {
   // a lone redacted word often lost its trailing initial in OCR ('KWAME' of 'KWAME A.'): widen to the right, but never over the next readout
   // (and a multi-word name often loses a trailing middle initial the same way: 'HUGHES, DAVID' of 'HUGHES, DAVID J', so it gets a smaller extension)
   // v12: header names get a little more room on the left (a split-off leading initial must not peek out; the right side already grows for trailing initials); padClamp still stops at readouts
-  const padH = (r, p) => (r.redact && r.zone === 'band' && /^(NAME|TEXT|FACILITY)$/.test(r.cls) ? (() => { const e = r.h * 0.45, x0 = Math.max(0, p.x - e); return {...p, x: x0, w: p.x + p.w - x0}; })() : p);
-  const f = spans.map(x => (x.redact && /^(NAME|TEXT)$/.test(x.cls) ? {...x, w: Math.max(x.w, Math.min(img.w - x.x, x.w + x.h * (/\s/.test(x.text || '') ? (x.cls === 'NAME' ? 1.1 : 0) : 1.6), rightLimit(x) - x.x - x.h * 0.2))} : {...x}));
+  const padH = (r, p) => (r.redact && !r.tight && r.zone === 'band' && /^(NAME|TEXT|FACILITY)$/.test(r.cls) ? (() => { const e = r.h * 0.45, x0 = Math.max(0, p.x - e); return {...p, x: x0, w: p.x + p.w - x0}; })() : p);
+  const f = spans.map(x => (x.redact && !x.tight && /^(NAME|TEXT)$/.test(x.cls) ? {...x, w: Math.max(x.w, Math.min(img.w - x.x, x.w + x.h * (/\s/.test(x.text || '') ? (x.cls === 'NAME' ? 1.1 : 0) : 1.6), rightLimit(x) - x.x - x.h * 0.2))} : {...x}));
   // text-like marks that no OCR read explains. v10: covered by default only in the header / footer strip, where patient banners live;
   // elsewhere (depth scale, calipers, readout panels) they are listed switched off so a missed number is not blacked out by guesswork
-  const inStrip = h => (h.y + h.h / 2) < 0.16 * img.h || (h.y + h.h / 2) > 0.94 * img.h;
+  const inStrip = h => !img._screen && ((h.y + h.h / 2) < 0.16 * img.h || (h.y + h.h / 2) > 0.94 * img.h);
   // v12: an unread mark inside a row of machine readouts ('HI M [PI 11.00] - 3.60') is part of the readout: listed, not covered
   const inReadoutRow = h => { const near = keepR.filter(k => sameLine(h, k) && Math.max(k.x - (h.x + h.w), h.x - (k.x + k.w)) < 2.5 * Math.max(h.h, k.h));
     const left = near.some(k => k.x + k.w <= h.x + h.w * 0.5), right = near.some(k => k.x >= h.x + h.w * 0.5), num = near.some(k => /\d/.test(k.text || ''));
@@ -1833,6 +1879,7 @@ function bridgeDets(img, dets, keepR) {   // v13b
   }
 }
 function pad(r, img) {
+  if (r.tight) { const q = Math.max(2, r.h * 0.06), x = Math.max(0, r.x - q), y = Math.max(0, r.y - q); return {x, y, w: Math.min(img.w, r.x + r.w + q) - x, h: Math.min(img.h, r.y + r.h + q) - y}; }   // v15: a field box is covered to its border
   const p = isVid(img) ? Math.max(8, r.h * 0.35) : Math.max(4, r.h * 0.35, Math.min(img.w, img.h) * 0.004);   // v6.1: video pad 8 px+ (hand shake, blur)
   const x = Math.max(0, r.x - p), y = Math.max(0, r.y - p);
   return {x, y, w: Math.min(img.w, r.x + r.w + p) - x, h: Math.min(img.h, r.y + r.h + p) - y};
@@ -2161,7 +2208,7 @@ function draw() {
   if (state.preview) { x.drawImage(renderOutput(img), 0, 0, W, H); return; }
   x.drawImage(img.canvas, 0, 0, W, H);
   const L = layoutOf(img), R = r => [r.x * W, r.y * H, r.w * W, r.h * H];
-  x.fillStyle = 'rgba(0,0,0,0.82)';
+  x.fillStyle = '#000';   // v15: covers are solid in the editor too (were 82% black: text showed through)
   for (const r of bandRects(L.bands)) x.fillRect(...R(r));
   for (const r of L.boxes) x.fillRect(...R(r));
   for (const d of img.dets) if (d.on) x.fillRect(...R(d));
@@ -2186,7 +2233,7 @@ function draw() {
   else if (drag && drag.moved && !drag.ann && state.mode !== 'text') {
     const r = normRect(drag.a, drag.b);
     x.strokeStyle = '#fff'; x.lineWidth = Math.max(lw, 3 * (W / (view.getBoundingClientRect().width || W))); x.setLineDash([lw*4, lw*3]);
-    if (state.mode === 'box') { x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(...R(r)); }
+    if (state.mode === 'box') { x.fillStyle = '#000'; x.fillRect(...R(r)); }
     x.strokeRect(...R(r)); x.setLineDash([]);
   }
 }
