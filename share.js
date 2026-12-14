@@ -1,6 +1,8 @@
 /* Just Remove Names: share links.
    After the app has made the anonymised outputs, this uploads ONLY those outputs to share.justremovenames.com
-   and shows a link anyone can open to download them. Links and files are deleted automatically after 15 days.
+   and shows a link anyone can open to download them. Links and files are deleted automatically after 24 hours (v14).
+   v14: one tap makes the link AND copies it: the app calls JRNShare.armCopy() inside the tap, then JRNShare.request(files, {anonymised: true, copy: arm}).
+     The link people get is on our own domain: https://justremovenames.com/s/#<id> (the page loads the files from the Worker).
    v9b: nothing is uploaded on download. A link is made only when the user taps "Create share link", which calls
      window.JRNShare.request(files, {anonymised: true})   or dispatches
      document.dispatchEvent(new CustomEvent('jrn:share-request', {detail: {files, anonymised: true}}));
@@ -14,6 +16,25 @@
   const STORE = 'jrn-share-links';
   const made = new WeakMap();   // files array -> link already made for it
   let panel = null, current = null, run = 0;
+  // the link people copy lives on our own domain; the Worker's own page share.justremovenames.com/<id> keeps working for older links
+  const SITE = /(^|\.)justremovenames\.com$/.test(location.hostname) ? 'https://justremovenames.com' : /^https?:$/.test(location.protocol) ? location.origin : '';
+  const pageLink = (id, fallback) => SITE ? SITE + '/s/#' + id : fallback;
+  function inText(iso) { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return 'now'; if (ms >= 23.5 * 3600000 && ms <= 24.5 * 3600000) return '24 hours'; const h = Math.round(ms / 3600000); return h >= 48 ? Math.round(h / 24) + ' days' : h >= 2 ? h + ' hours' : ms >= 5400000 ? '2 hours' : Math.max(1, Math.round(ms / 60000)) + ' minutes'; }
+  // Start the clipboard write INSIDE the tap (Safari and Chrome only allow it then); the text arrives later when the link exists.
+  function armCopy() {
+    let ok, no; const text = new Promise((a, b) => { ok = a; no = b; }); text.catch(() => {});
+    let wrote = null;
+    try { if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) { const blob = text.then(u => new Blob([u], {type: 'text/plain'})); blob.catch(() => {}); wrote = navigator.clipboard.write([new ClipboardItem({'text/plain': blob})]).then(() => true, () => false); } } catch { wrote = null; }
+    return {
+      async resolve(url) {
+        ok(url); let done = wrote ? await wrote : false;
+        if (!done) { try { await navigator.clipboard.writeText(url); done = true; } catch { done = legacyCopy(url); } }
+        return done;
+      },
+      cancel() { no(new Error('cancelled')); }
+    };
+  }
+  function legacyCopy(t) { try { const a = el('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.cssText = 'position:fixed;left:-9999px;top:0'; document.body.appendChild(a); a.select(); const r = document.execCommand('copy'); a.remove(); return !!r; } catch { return false; } }
 
   const css = `
 .jrn-share{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147483000;width:min(560px,calc(100vw - 32px));
@@ -65,21 +86,22 @@
     p.appendChild(el('p', 'jrn-share-msg', msg));
     if (retry) { const r = el('div', 'jrn-share-row'), b = el('button', 'jrn-share-btn', 'Try again'); b.type = 'button'; b.onclick = retry; r.appendChild(b); p.appendChild(r); }
   }
-  function showLink(res) {
-    const p = frame('Share link ready');
-    p.appendChild(el('p', 'jrn-share-msg', `Anyone with this link can download the anonymised ${res.count === 1 ? 'file' : 'files'}. Expires ${fmtDate(res.expiresAt)}.`));
+  function showLink(res, copied) {
+    const p = frame(copied ? 'Link copied' : 'Share link ready');
+    p.appendChild(el('p', 'jrn-share-msg', copied ? `Link copied, expires in ${inText(res.expiresAt)}` : `Copy the link below. It expires in ${inText(res.expiresAt)}.`));
+    p.appendChild(el('p', 'jrn-share-msg jrn-share-exp', `Anyone with this link can download the anonymised ${res.count === 1 ? 'file' : 'files'} until ${fmtDate(res.expiresAt)}, then they are deleted for good.`));
     const inp = el('input', 'jrn-share-url'); inp.type = 'text'; inp.readOnly = true; inp.value = res.url; inp.setAttribute('aria-label', 'Share link'); inp.onfocus = () => inp.select();
     p.appendChild(inp);
     const row = el('div', 'jrn-share-row');
     const copy = el('button', 'jrn-share-btn jrn-share-pri', 'Copy link'); copy.type = 'button';
     copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(res.url); } catch { inp.focus(); inp.select(); try { document.execCommand('copy'); } catch {} }
-      copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy link'; }, 1600);
+      let ok = false; try { await navigator.clipboard.writeText(res.url); ok = true; } catch { inp.focus(); inp.select(); ok = legacyCopy(res.url); }
+      copy.textContent = ok ? 'Copied' : 'Press Ctrl+C to copy'; setTimeout(() => { copy.textContent = 'Copy link'; }, 1600);
     };
     row.appendChild(copy);
     if (navigator.share) {
       const sh = el('button', 'jrn-share-btn', 'Share'); sh.type = 'button';
-      sh.onclick = async () => { try { await navigator.share({title: 'Anonymised scans', text: 'Anonymised scans (link expires in 15 days)', url: res.url}); } catch {} };
+      sh.onclick = async () => { try { await navigator.share({title: 'Anonymised scans', text: 'Anonymised scans (link expires in ' + inText(res.expiresAt) + ')', url: res.url}); } catch {} };
       row.appendChild(sh);
     }
     p.appendChild(row);
@@ -105,15 +127,15 @@
     return j;
   }
 
-  async function share(input) {
+  async function share(input, arm) {
     const files = Array.from(input || []).filter(f => f && typeof f.size === 'number' && TYPES.includes(String(f.type).toLowerCase()));
-    if (!files.length) return null;
+    if (!files.length) { if (arm) arm.cancel(); return null; }
     const my = ++run;
     if (files.length > MAX_FILES) { showError(`Share links hold up to ${MAX_FILES} files. Download them instead, or share fewer at a time.`); return null; }
     const big = files.find(f => f.size > MAX_FILE), total = files.reduce((a, f) => a + f.size, 0);
     if (big) { showError(`${big.name || 'A file'} is ${mb(big.size)}. Share links take files up to ${MAX_FILE / 1048576} MB each.`); return null; }
     if (total > MAX_SHARE) { showError(`These files add up to ${mb(total)}. A share link holds up to ${MAX_SHARE / 1048576} MB.`); return null; }
-    const retry = () => share(input);   // key the cache by the caller's array, so a later tap shows this link instead of uploading again
+    const retry = () => { const a2 = armCopy(); return share(input, a2); };   // key the cache by the caller's array, so a later tap shows this link instead of uploading again
     try {
       showProgress(0, `Uploading ${files.length === 1 ? '1 anonymised file' : files.length + ' anonymised files'} (${mb(total)})`);
       const meta = await api('/api/shares', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -134,12 +156,16 @@
         }
       }
       const done = await api(`/api/shares/${meta.id}/complete`, {method: 'POST', headers: auth});
-      const res = {id: meta.id, token: meta.token, url: done.url, expiresAt: done.expiresAt, count: files.length, files: input};
+      const res = {id: meta.id, token: meta.token, url: pageLink(meta.id, done.pageUrl || meta.pageUrl || done.url), workerUrl: done.url, expiresAt: done.expiresAt, count: files.length, files: input};
+      if (my !== run) { if (arm) arm.cancel(); return null; }
+      current = res; remember(res); try { made.set(input, res); } catch {}
+      const copied = arm ? await arm.resolve(res.url) : false; res.copied = copied;
       if (my !== run) return null;
-      current = res; remember(res); try { made.set(input, res); } catch {} showLink(res);
+      showLink(res, copied);
       document.dispatchEvent(new CustomEvent('jrn:share-ready', {detail: {url: res.url, expiresAt: res.expiresAt}}));
-      return {url: res.url, expiresAt: res.expiresAt};
+      return {url: res.url, expiresAt: res.expiresAt, copied};
     } catch (e) {
+      if (arm) arm.cancel();
       if (my === run) showError(navigator.onLine === false ? 'You are offline. The files are still on your device.' : (e && e.message) || 'Upload failed.', retry);
       return null;
     }
@@ -148,15 +174,16 @@
   let inflight = null;
   // Only outputs the app marks as anonymised. Same batch again: show the link already made instead of uploading again.
   function request(files, opts) {
-    if (!files || !opts || opts.anonymised !== true) return Promise.resolve(null);
+    const arm = opts && opts.copy || null;
+    if (!files || !opts || opts.anonymised !== true) { if (arm) arm.cancel(); return Promise.resolve(null); }
     const prev = typeof files === 'object' ? made.get(files) : null;
-    if (prev && Date.parse(prev.expiresAt) > Date.now()) { showLink(prev); return Promise.resolve({url: prev.url, expiresAt: prev.expiresAt}); }
-    if (inflight && inflight.files === files) return inflight.p;
-    const p = share(files).finally(() => { if (inflight && inflight.p === p) inflight = null; });
+    if (prev && Date.parse(prev.expiresAt) > Date.now()) { return (arm ? arm.resolve(prev.url) : Promise.resolve(false)).then(c => { prev.copied = c; showLink(prev, c); return {url: prev.url, expiresAt: prev.expiresAt, copied: c}; }); }
+    if (inflight && inflight.files === files) { if (arm) arm.cancel(); return inflight.p; }
+    const p = share(files, arm).finally(() => { if (inflight && inflight.p === p) inflight = null; });
     inflight = {files, p}; return p;
   }
   function reset() { run++; inflight = null; current = null; if (panel) { panel.hidden = true; panel.textContent = ''; } }
   document.addEventListener('jrn:share-request', e => { const d = e && e.detail; if (d) request(d.files, {anonymised: d.anonymised}); });
   const doneFor = files => { try { const r = files && made.get(files); return !!(r && Date.parse(r.expiresAt) > Date.now()); } catch { return false; } };
-  window.JRNShare = {request, reset, doneFor, get current() { return current ? {url: current.url, expiresAt: current.expiresAt} : null; }, API};
+  window.JRNShare = {request, reset, doneFor, armCopy, get current() { return current ? {url: current.url, expiresAt: current.expiresAt} : null; }, API};
 })();

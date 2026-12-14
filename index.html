@@ -92,7 +92,7 @@
     "Keeps caliper measurements and pathology labels",
     "Works with photos, baby scan photos, videos and DICOM files",
     "Runs in the browser, on your device",
-    "Optional share links that expire after 15 days"
+    "Optional share links that expire after 24 hours"
    ],
    "image": "https://justremovenames.com/og-image.png",
    "publisher": {
@@ -117,7 +117,7 @@
      "name": "Are my scans uploaded?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Names and dates are removed on your device before anything leaves it. Nothing is uploaded unless you tap Create share link, and share links expire in 15 days."
+      "text": "Names and dates are removed on your device before anything leaves it. Nothing is uploaded unless you tap Copy 24-hour link. That link opens on justremovenames.com and expires in 24 hours."
      }
     },
     {
@@ -703,7 +703,7 @@ body .jrn-share{scroll-margin-bottom:calc(var(--dock-h) + 24px);scroll-margin-to
 #jrn-share-mount:empty,#jrn-share-mount:not(:has(.jrn-share:not([hidden]))){display:none}
 body:not(.has-images) #jrn-share-mount{margin-bottom:0}
 
-/* ---------- v9b: Download + Create share link side by side ---------- */
+/* ---------- v9b: Download + Copy 24-hour link side by side ---------- */
 .dock-btns{display:flex;gap:12px;min-width:0}
 .dock-btns>button{flex:1 1 0;min-width:0;width:auto}
 button.sec2{min-height:56px;font-size:1.0625rem;font-weight:400;color:var(--blue);background:#fff;border:1px solid var(--blue);border-radius:0;padding:0 18px;white-space:nowrap}
@@ -790,6 +790,29 @@ body.dock-side #dock .dock-in{display:block!important;padding:0;max-width:none;m
 body.dock-side #dock .dock-btns{display:grid;grid-template-columns:1fr;gap:8px}
 body.dock-side #dock .dock-note{display:none!important}
 @media (max-width:600px){#dock .dock-btns{display:grid!important;grid-template-columns:1fr 1fr;gap:8px}#dock .dock-btns button{width:100%;min-width:0;padding:0 8px}}
+
+/* ---------- v14: remove button on queued images, undo toast, one-click share ---------- */
+.thumb{position:relative}
+.thumb .rm{position:absolute;top:0;right:0;width:48px;height:48px;min-width:48px;min-height:48px;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:#0B41CD;cursor:pointer;z-index:2;display:flex;align-items:flex-start;justify-content:flex-end;box-shadow:none}
+.thumb .rm .x{display:flex;align-items:center;justify-content:center;width:28px;height:28px;margin:6px;background:var(--blue,#0B41CD);color:#fff;transition:background-color .12s}
+.thumb .rm .x svg{width:14px;height:14px;display:block;stroke:#fff;stroke-width:2.2;stroke-linecap:square;fill:none}
+@media (hover:hover){.thumb .rm:hover .x{background:var(--blue-d,#082F99)}}
+.thumb .rm:not(:disabled):active{background:transparent;color:#0B41CD}
+.thumb .rm:focus-visible{outline:2px solid var(--blue,#0B41CD);outline-offset:-2px}
+.thumb .rm:focus-visible .x{outline:2px solid #fff;outline-offset:-4px}
+.thumb .fr:focus-visible{outline:var(--bw,3px) solid var(--accent,#0B41CD);outline-offset:var(--s0,2px)}
+#undoBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--dock-h,0px) + 16px + env(safe-area-inset-bottom,0px));z-index:30;display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;background:var(--blue,#0B41CD);color:#fff;font-size:.9375rem;line-height:1.3;box-shadow:0 8px 24px rgb(11 65 205 / .28);max-width:calc(100vw - 24px)}
+#undoBar[hidden]{display:none}
+#undoBar button{min-height:48px;min-width:72px;padding:0 16px;margin:0;border:1px solid #fff;border-radius:0;background:transparent;color:#fff;font:500 .9375rem var(--font,Inter,sans-serif);cursor:pointer}
+@media (hover:hover){#undoBar button:hover{background:rgb(255 255 255 / .14)}}
+#undoBar button:not(:disabled):active{background:rgb(255 255 255 / .24);color:#fff}
+#undoBar button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+body.dock-side #undoBar{bottom:24px}
+#undoMsg{white-space:nowrap}
+#dock #bShareLink{background:#fff}
+#dock #bShareLink:disabled{background:#fff}
+@media (hover:hover){#dock #bShareLink:not(:disabled):hover{background:var(--tint,#E8F0FF)}}
+.jrn-share-exp{font-size:.875rem}
 </style>
 </head>
 <body>
@@ -824,7 +847,7 @@ body.dock-side #dock .dock-note{display:none!important}
       <button type="button" class="util-btn" data-info="about">About &amp; privacy</button>
       <a href="mailto:hello@justremovenames.com">Contact</a>
       <span class="vr" aria-hidden="true"></span>
-      <span class="lock" title="Scans are anonymised inside this browser. Names and dates are removed on your device before anything leaves it. Share links hold only the anonymised copies and expire in 15 days."><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-lock"/></svg><span>Anonymised on your device</span></span>
+      <span class="lock" title="Scans are anonymised inside this browser. Names and dates are removed on your device before anything leaves it. Share links hold only the anonymised copies and expire in 24 hours."><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-lock"/></svg><span>Anonymised on your device</span></span>
     </div>
   </div>
 </header>
@@ -971,7 +994,7 @@ body.dock-side #dock .dock-note{display:none!important}
   <ol>
     <li><span class="n">Step 1</span><b>Drop it in</b><p>Photos, videos or DICOM. It opens right here in your browser.</p></li>
     <li><span class="n">Step 2</span><b>Check the black boxes</b><p>Names, IDs and dates are found and covered. Tap to add or remove any.</p></li>
-    <li><span class="n">Step 3</span><b>Save or share</b><p>Download clean copies, or tap Create share link for a link that expires after 15 days.</p></li>
+    <li><span class="n">Step 3</span><b>Save or share</b><p>Download clean copies, or tap Copy 24-hour link for a link that expires after 24 hours.</p></li>
   </ol>
 </section>
 
@@ -1008,7 +1031,7 @@ body.dock-side #dock .dock-note{display:none!important}
     <li><b>Metadata removed.</b> Each image is redrawn from pixels and saved as a new JPEG, MP4 or GIF with a random name, like <code>scan-3fa91c.jpg</code>. DICOM tags are read only to find the patient's details in the picture, and are never saved.</li>
     <li><b>Works offline.</b> Once opened, the app can be installed and used without a connection.</li>
     <li><b>Irreversible.</b> Black areas replace the original pixels. Cropping discards the rest.</li>
-    <li><b>Stays on your device.</b> Names and dates are removed on your device before anything leaves it. Nothing is uploaded unless you tap Create share link, and share links expire in 15 days.</li>
+    <li><b>Stays on your device.</b> Names and dates are removed on your device before anything leaves it. Nothing is uploaded unless you tap Copy 24-hour link. That link opens on justremovenames.com and expires in 24 hours.</li>
   </ul>
     </section>
   </div>
@@ -1028,6 +1051,7 @@ body.dock-side #dock .dock-note{display:none!important}
 <a class="totop" id="toTop" href="#top" aria-label="Back to top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></a>
 </div><!-- /#app -->
 
+<div id="undoBar" role="status" aria-live="polite" hidden><span id="undoMsg"></span><button type="button" id="bUndoRemove">Undo</button></div>
 <div id="dock">
   <div class="dock-in">
     <div class="dock-btns">
@@ -1037,7 +1061,7 @@ body.dock-side #dock .dock-note{display:none!important}
         <span class="b" aria-hidden="true"><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg> Downloaded</span>
       </span>
     </button>
-    <button id="bShareLink" class="sec2" type="button" disabled hidden><span id="bShareLbl">Create share link</span></button>
+    <button id="bShareLink" class="sec2" type="button" disabled hidden><span id="bShareLbl">Copy 24-hour link</span></button>
     </div>
   </div>
 </div>
@@ -1439,8 +1463,10 @@ async function addFiles(files, ev) {
   await new Promise(r => setTimeout(r, 0));
   for (let i = 0; i < arr.length; i++) {
     const f = arr[i];
+    if (ph[i].cancelled) continue;   // v14: removed while waiting
     try {
       const d = await decodeFile(f);
+      if (ph[i].cancelled) { try { d.url && URL.revokeObjectURL(d.url); d.video && d.video.remove(); } catch {} continue; }
       const img = {id: ++uid, label: f.name, canvas: d.canvas, w: d.canvas.width, h: d.canvas.height, kind: d.kind, note: d.note || '', burned: !!d.burned,
         own: null, dets: [], ocr: 'idle', ocrMsg: '', progress: 0, outName: newName(), _cone: null, ann: [], tagTerms: null};
       if (d.tags) {   // v7: search terms from the file's tags; the raw tags are dropped here
@@ -2326,18 +2352,21 @@ function thumbBands(img, el) {
 function renderThumbs() {
   const t = $('thumbsIn'); t.innerHTML = '';
   state.images.forEach((img, i) => {
-    const el = document.createElement('div'); el.className = 'thumb' + (i === state.sel ? ' sel' : ''); el.title = img.label; el.setAttribute('role', 'button'); el.tabIndex = 0;
+    const el = document.createElement('div'); el.className = 'thumb' + (i === state.sel ? ' sel' : ''); el.title = img.label;
     const c = document.createElement('canvas'), s = Math.min(104 / img.w, 80 / img.h) * 2; c.width = Math.max(1, Math.round(img.w * s)); c.height = Math.max(1, Math.round(img.h * s));
     c.getContext('2d').drawImage(img.poster || img.canvas, 0, 0, c.width, c.height);
     const fr = document.createElement('div'); fr.className = 'fr'; fr.appendChild(c); el.appendChild(fr);
+    fr.setAttribute('role', 'button'); fr.tabIndex = 0; fr.setAttribute('aria-label', `Image ${i + 1} of ${state.images.length}${i === state.sel ? ', selected' : ''}`); fr.setAttribute('aria-pressed', i === state.sel);   // v14
     const tb = document.createElement('div'); tb.className = 'tb'; fr.appendChild(tb); thumbBands(img, el);
     const [cls, txt] = badgeFor(img), b = document.createElement('span'); b.className = 'badge ' + cls; b.textContent = txt; el.appendChild(b);
     const p = document.createElement('div'); p.className = 'tp'; p.style.width = (img.ocr === 'running' ? Math.round(img.progress * 100) : 0) + '%'; fr.appendChild(p);
     const pick = e => { const done = tapStart('switch-image', e); state.sel = i; state.preview = false; setPreviewBtn(); renderThumbs(); refreshAll(); done(); };
-    el.onclick = pick; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e); } };
+    el.onclick = e => { if (e.target.closest('.rm')) return; pick(e); };
+    fr.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e); } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeImage(i); } };
+    el.appendChild(rmButton(`Remove image ${i + 1} of ${state.images.length}`, () => removeImage(i)));   // v14
     t.appendChild(el);
   });
-  state.pending.forEach(p => { const el = document.createElement('div'); el.className = 'thumb ph'; el.title = p.label; el.textContent = 'Opening…'; t.appendChild(el); });
+  state.pending.forEach(p => { const el = document.createElement('div'); el.className = 'thumb ph'; el.title = p.label; el.textContent = 'Opening…'; el.appendChild(rmButton('Cancel opening this file', () => cancelPending(p))); t.appendChild(el); });
   $('thumbs').hidden = !(state.images.length || state.pending.length);
   renderChrome();
 }
@@ -2347,7 +2376,7 @@ function renderChrome() {
   $('bDownload').hidden = !n;
   $('bDownload').disabled = !n || !!downloadBusy;
   $('bShareLink').hidden = !n; $('bShareLink').disabled = !n || shareBusy || !!downloadBusy;
-  const sl = $('bShareLbl'); if (sl && !shareBusy) sl.textContent = shareLinkReady() ? 'Show share link' : 'Create share link';
+  const sl = $('bShareLbl'); if (sl && !shareBusy && sl.textContent !== 'Link copied') sl.textContent = SHARE_IDLE;
   const nv = state.images.filter(isVid).length;
   $('title').textContent = !n ? 'Hide patient details' : !nv ? 'Review images' : nv === n ? (n === 1 ? 'Review video' : 'Review videos') : 'Review files';
   $('imgCount').textContent = !n ? '' : !nv ? `${n} ${n === 1 ? 'image' : 'images'}` : nv === n ? `${n} ${n === 1 ? 'video' : 'videos'}` : `${n} files`;
@@ -2450,7 +2479,46 @@ $('bSugOn').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d =
 $('bSugOff').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => { d.on = false; d.user = true; }); refreshAll(); } };
 $('bOcr').onclick = () => { const img = cur(); if (img) queueOcr([img]); };
 $('bOcrAll').onclick = () => queueOcr(state.images.slice());
-$('bRemove').onclick = () => { if (state.sel < 0) return; const gone = state.images[state.sel]; for (let i = hist.length - 1; i >= 0; i--) if (hist[i].img === gone) hist.splice(i, 1); disposeItem(gone); state.images.splice(state.sel, 1); state.sel = Math.min(state.sel, state.images.length - 1); if (!state.images.length) { document.body.classList.remove('has-images'); loadErrors = ''; } renderThumbs(); refreshAll(); };
+$('bRemove').onclick = () => removeImage(state.sel);
+// ---------- v14: remove one image from the batch (x on each thumbnail), with a short Undo ----------
+const SHARE_IDLE = 'Copy 24-hour link';
+let undoRec = null;
+function hideUndo() { const b = $('undoBar'); if (b) b.hidden = true; }
+function finalizeUndo() { if (!undoRec) return; clearTimeout(undoRec.t); disposeItem(undoRec.img); undoRec = null; hideUndo(); }
+function focusThumb(i) { const el = $('thumbsIn').children[i], f = el && el.querySelector('.fr'); if (f) { try { f.focus({preventScroll: true}); } catch {} } }
+function removeImage(i) {
+  const img = state.images[i]; if (!img) return;
+  if (downloadBusy || shareBusy) { chip(downloadBusy ? 'Wait for the download to finish' : 'Wait for the link to finish'); return; }
+  const kb = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('.thumb'));
+  finalizeUndo();
+  if (state.images.length === 1) { resetApp(); window.scrollTo(0, 0); return; }   // last one: back to the start, same as Start again
+  const bits = []; for (let k = hist.length - 1; k >= 0; k--) if (hist[k].img === img) bits.push(hist.splice(k, 1)[0]);
+  const q = ocrQueue.indexOf(img); if (q >= 0) { ocrQueue.splice(q, 1); img.ocr = 'idle'; img.progress = 0; }
+  const wasSel = i === state.sel;
+  state.images.splice(i, 1);
+  if (i < state.sel) state.sel--; else if (wasSel) state.sel = Math.min(i, state.images.length - 1);   // the next image moves up, or the one before if it was last
+  outCache = null; ready = null; if (window.JRNShare && JRNShare.reset) JRNShare.reset();                 // a link or download is always made from what is left
+  undoRec = {img, i, wasSel, bits, t: setTimeout(finalizeUndo, 8000)};
+  $('undoMsg').textContent = 'Image removed'; $('undoBar').hidden = false;
+  renderThumbs(); refreshAll(); if (kb) focusThumb(state.sel);
+}
+function undoRemove() {
+  const r = undoRec; if (!r) return; clearTimeout(r.t); undoRec = null; hideUndo();
+  const at = Math.min(r.i, state.images.length);
+  state.images.splice(at, 0, r.img); hist.push(...r.bits.reverse());
+  if (r.wasSel) state.sel = at; else if (state.sel >= at) state.sel++;
+  outCache = null; ready = null;
+  if (r.img.ocr === 'idle' && settings.ocr.auto) queueOcr([r.img]);
+  renderThumbs(); refreshAll(); focusThumb(state.sel);
+}
+$('bUndoRemove').onclick = undoRemove;
+function cancelPending(p) { p.cancelled = true; state.pending = state.pending.filter(x => x !== p); renderThumbs(); if (!state.images.length && !state.pending.length) { loadErrors = ''; renderStatus(); } }
+function rmButton(label, fn) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'rm'; b.setAttribute('aria-label', label); b.title = 'Remove';
+  b.innerHTML = '<span class="x" aria-hidden="true"><svg viewBox="0 0 14 14"><path d="M2 2l10 10M12 2L2 12"/></svg></span>';
+  b.onclick = e => { e.stopPropagation(); fn(); };
+  return b;
+}
 const bindCheck = (id, obj, key) => { $(id).checked = !!obj[key]; $(id).onchange = e => { obj[key] = e.target.checked; saveSettings(); }; };
 bindCheck('ocrAuto', settings.ocr, 'auto'); bindCheck('ocrThorough', settings.ocr, 'thorough'); bindCheck('heurOn', settings.ocr, 'heur');
 const sensBtns = [...$('ocrSens').querySelectorAll('button')];
@@ -2521,6 +2589,7 @@ async function addFolder(entries, ev) {
   let r = {files: [], skipped: 0};
   try { r = await filesFromEntries(entries); } catch (e) { console.error(e); }
   state.pending = state.pending.filter(p => p !== ph); renderThumbs();
+  if (ph.cancelled) return;
   if (!r.files.length) { setLoadErrors(["No scans found in that folder. It needs DICOM, JPG, PNG, HEIC, MP4 or MOV files."]); return; }
   if (r.skipped) chip(`${r.files.length} scan${r.files.length === 1 ? '' : 's'} added, ${r.skipped} other file${r.skipped === 1 ? '' : 's'} skipped`);
   await addFiles(r.files, ev);
@@ -2745,6 +2814,7 @@ function triggerDownloads(files) {
   });
 }
 function resetApp() {
+  finalizeUndo();
   exportUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch {} });
   exportUrls = [];
   ocrQueue.length = 0;
@@ -2815,7 +2885,7 @@ async function deliver(files, sig, secondTap) {
   flashOk(btn, 1600);   // v9b: stay on the review screen so a share link can still be made
 }
 $('bDownload').onclick = downloadAll;
-// v9b: Create share link. Makes (or reuses) the same anonymised outputs as Download, then hands them to share.js.
+// v9b: Copy 24-hour link. Makes (or reuses) the same anonymised outputs as Download, then hands them to share.js.
 async function makeOutputs(lbl, verb) {
   const sig = layoutSig();
   if (outCache && outCache.sig === sig) return outCache;
@@ -2829,23 +2899,26 @@ async function makeOutputs(lbl, verb) {
 }
 async function createShareLink() {
   const btn = $('bShareLink'), lbl = $('bShareLbl');
+  const arm = window.JRNShare && JRNShare.armCopy ? JRNShare.armCopy() : null;   // v14: the clipboard write starts inside the tap; the text arrives when the link exists
   if (downloadBusy && !shareBusy) { const sl = $('bShareLbl'); if (sl) sl.textContent = 'Creating link…'; for (let t = 0; downloadBusy && t < 1500; t++) await sleep(200); }   // v13b
-  if (!state.images.length || shareBusy || downloadBusy || !window.JRNShare) return;
-  if (shareLinkReady()) { JRNShare.request(outCache.files, {anonymised: true}); return; }   // already made for this batch: just show it
+  if (!state.images.length || shareBusy || downloadBusy || !window.JRNShare) { if (arm) arm.cancel(); return; }
+  if (shareLinkReady()) { const r0 = await JRNShare.request(outCache.files, {anonymised: true, copy: arm}); shareDone(r0); return; }   // already made for this batch: copy it again
   shareBusy = true; btn.disabled = true; btn.setAttribute('aria-busy', 'true'); lbl.textContent = 'Creating link…';
   try {
     const out = await makeOutputs(lbl, 'Creating link…');
     lbl.textContent = 'Creating link…';
-    const res = await JRNShare.request(out.files, {anonymised: true});
-    lbl.textContent = res ? 'Show share link' : 'Create share link';
+    const res = await JRNShare.request(out.files, {anonymised: true, copy: arm});
+    shareDone(res);
   } catch (err) {
-    console.error(err); lbl.textContent = 'Create share link';
+    console.error(err); if (arm) arm.cancel(); lbl.textContent = SHARE_IDLE;
     loadErrors = `<div class="alert b load">Couldn't prepare the files for a link: ${esc(err && err.message || err)}. Try again.</div>`; renderStatus();
   } finally { shareBusy = false; btn.removeAttribute('aria-busy'); btn.disabled = !state.images.length || !!downloadBusy; }
 }
+// v14: after a tap the button says 'Link copied' for a moment, then goes back to its normal label
+function shareDone(res) { const l = $('bShareLbl'); if (!l) return; l.textContent = res && res.copied ? 'Link copied' : SHARE_IDLE; if (res && res.copied) { clearTimeout(shareDone.t); shareDone.t = setTimeout(() => { if (!shareBusy) l.textContent = SHARE_IDLE; }, 2800); } }
 $('bShareLink').onclick = createShareLink;
 $('bStartAgain').onclick = () => { resetApp(); window.scrollTo(0, 0); };
-document.addEventListener('jrn:share-ready', () => { const sl = $('bShareLbl'); if (sl && !shareBusy) sl.textContent = shareLinkReady() ? 'Show share link' : 'Create share link'; });
+document.addEventListener('jrn:share-ready', () => { });
 
 document.addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input,select,textarea')) return;
