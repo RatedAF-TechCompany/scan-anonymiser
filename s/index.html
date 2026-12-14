@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anonymised scans · Just Remove Names</title>
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#DDEBFF">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https://share.justremovenames.com; connect-src https://share.justremovenames.com; style-src 'unsafe-inline'; font-src 'self'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="../icons/favicon-32.png" sizes="32x32">
+<style>
+@font-face{font-family:Inter;font-weight:100 900;font-display:swap;src:url(../vendor/fonts/Inter-Variable.woff2) format("woff2")}
+:root{--blue:#0B41CD;--blue-d:#082F99;--ink:#1A1A1A;--body:#544F4F;--hair:#E3DFDC;--tint:#E8F0FF;--font:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{min-height:100vh;background:linear-gradient(180deg,#DDEBFF 0,#fff 420px) no-repeat #fff;color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased}
+main{max-width:640px;margin:0 auto;padding:40px 20px 64px}
+.brand{display:inline-block;margin-bottom:32px;color:var(--blue);font-weight:600;font-size:.9375rem;text-decoration:none}
+h1{font-size:2rem;line-height:1.15;margin:0 0 8px;font-weight:600;letter-spacing:-.02em}
+p{color:var(--body);margin:0 0 24px;line-height:1.5}
+.exp{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:0 0 24px;padding:12px 16px;background:#fff;border:1px solid var(--hair);border-left:4px solid var(--blue);color:var(--ink);font-size:.9375rem}
+.exp b{font-weight:600}.exp span{color:var(--body)}
+ul{list-style:none;margin:0 0 24px;padding:0;display:grid;gap:12px}
+li{display:flex;align-items:center;gap:16px;background:#fff;border:1px solid var(--hair);padding:12px}
+.th{width:72px;height:72px;flex:none;background:#EEF3FC center/cover no-repeat;border:1px solid var(--hair);display:flex;align-items:center;justify-content:center;font-size:.75rem;color:var(--body)}
+.nm{flex:1;min-width:0}.nm b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nm span{font-size:.875rem;color:var(--body)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border:1px solid var(--blue);background:#fff;color:var(--blue);font:500 1rem var(--font);text-decoration:none;cursor:pointer;border-radius:0}
+.btn:hover{background:var(--tint)}
+.btn.pri{background:var(--blue);color:#fff;width:100%;min-height:56px;font-weight:600}
+.btn.pri:hover{background:var(--blue-d)}
+.btn:focus-visible{outline:3px solid var(--blue);outline-offset:2px}.btn[disabled]{opacity:.55;cursor:progress}
+.foot{margin-top:32px;font-size:.875rem;color:var(--body)}.foot a{color:var(--blue)}
+[hidden]{display:none!important}
+@media (max-width:480px){li{flex-wrap:wrap}.th{width:56px;height:56px}.btn:not(.pri){width:100%}h1{font-size:1.625rem}}
+</style>
+</head>
+<body>
+<main>
+<a class="brand" href="../">justremovenames.com</a>
+<div id="loading" role="status"><h1>Opening link…</h1></div>
+<div id="ok" hidden>
+  <h1 id="title"></h1>
+  <div class="exp" id="expBox"><b>Expires <time id="exp"></time></b><span id="left"></span></div>
+  <ul id="list"></ul>
+  <a class="btn pri" id="one" hidden>Download</a>
+  <button class="btn pri" id="all" type="button" hidden></button>
+</div>
+<div id="gone" hidden>
+  <h1 id="goneTitle">This link has expired</h1>
+  <p id="goneMsg">Share links last 24 hours, then the files are deleted for good. Ask the sender for a new link.</p>
+  <a class="btn pri" href="../">Anonymise your own scans</a>
+</div>
+<div class="foot">Shared from <a href="../">Just Remove Names</a>, the scan anonymiser. Names and dates were removed on the sender's device before upload. Nothing here is kept after the link expires.</div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var API = 'https://share.justremovenames.com', ID = decodeURIComponent((location.hash || '').replace(/^#\/?/, '').split(/[?&/]/)[0]);
+  var $ = function (i) { return document.getElementById(i); };
+  var fmtSize = function (b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; };
+  function gone(title, msg) { $('loading').hidden = true; $('ok').hidden = true; $('gone').hidden = false; if (title) $('goneTitle').textContent = title; if (msg) $('goneMsg').textContent = msg; document.title = 'Link expired · Just Remove Names'; }
+  if (!/^[A-Za-z0-9_-]{24}$/.test(ID)) { gone('This link is not valid', 'Check that you copied the whole link, including the part after the #.'); return; }
+  var timer = null;
+  function left(expMs) {
+    var ms = expMs - Date.now(); if (ms <= 0) { clearInterval(timer); gone(); return; }
+    var m = Math.floor(ms / 60000), h = Math.floor(m / 60); $('left').textContent = h >= 1 ? h + ' h ' + (m % 60) + ' min left' : Math.max(1, m) + ' min left';
+  }
+  var T = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }
+  function crc(u) { var c = 0xFFFFFFFF; for (var i = 0; i < u.length; i++) c = T[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function show(j) {
+    var F = j.files, n = F.length, total = F.reduce(function (a, f) { return a + f.size; }, 0), expMs = Date.parse(j.expiresAt);
+    $('title').textContent = n === 1 ? '1 anonymised file' : n + ' anonymised files';
+    try { $('exp').textContent = new Date(expMs).toLocaleString(undefined, {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'}); } catch (e) { $('exp').textContent = j.expiresAt; }
+    $('exp').setAttribute('datetime', j.expiresAt); left(expMs); timer = setInterval(function () { left(expMs); }, 30000);
+    var ul = $('list');
+    F.forEach(function (f, i) {
+      var li = document.createElement('li'), th = document.createElement('div'), nm = document.createElement('div'), a = document.createElement('a');
+      th.className = 'th'; if (/^image\//.test(f.type)) th.style.backgroundImage = 'url("' + API + '/' + ID + '/f/' + i + '?inline=1")'; else th.textContent = 'VIDEO';
+      nm.className = 'nm'; var b = document.createElement('b'), s = document.createElement('span'); b.textContent = f.name; s.textContent = fmtSize(f.size); nm.appendChild(b); nm.appendChild(s);
+      a.className = 'btn'; a.textContent = 'Download'; a.href = API + '/' + ID + '/f/' + i; a.setAttribute('download', f.name); a.setAttribute('aria-label', 'Download ' + f.name);
+      li.appendChild(th); li.appendChild(nm); li.appendChild(a); ul.appendChild(li);
+    });
+    if (n === 1) { var one = $('one'); one.hidden = false; one.href = API + '/' + ID + '/f/0'; one.setAttribute('download', F[0].name); }
+    else { var all = $('all'); all.hidden = false; all.textContent = 'Download all (' + fmtSize(total) + ' zip)'; all.onclick = function () { zip(F, all); }; }
+    $('loading').hidden = true; $('ok').hidden = false; document.title = (n === 1 ? 'Anonymised file' : 'Anonymised files') + ' · Just Remove Names';
+  }
+  async function zip(F, b) {
+    var L = b.textContent; b.disabled = true;
+    try {
+      var parts = [], cen = [], off = 0, used = {}, enc = new TextEncoder();
+      for (var i = 0; i < F.length; i++) {
+        b.textContent = 'Fetching ' + (i + 1) + ' of ' + F.length + '…';
+        var r = await fetch(API + '/' + ID + '/f/' + i, {mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer'}); if (!r.ok) throw new Error('download failed');
+        var d = new Uint8Array(await r.arrayBuffer()), nm = F[i].name; if (used[nm]) nm = nm.replace(/(\.[^.]*)?$/, '-' + (i + 1) + '$1'); used[nm] = 1;
+        var nb = enc.encode(nm), cr = crc(d);
+        var h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, cr, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, nb.length, true);
+        var c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint32(16, cr, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+        parts.push(h.buffer, nb, d); cen.push(c.buffer, nb); off += 30 + nb.length + d.length;
+      }
+      var cs = cen.reduce(function (a, x) { return a + x.byteLength; }, 0), e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, F.length, true); e.setUint16(10, F.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+      var u = URL.createObjectURL(new Blob(parts.concat(cen, [e.buffer]), {type: 'application/zip'})), a = document.createElement('a'); a.href = u; a.download = 'anonymised-scans.zip'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000); b.textContent = L;
+    } catch (err) { b.textContent = 'Download failed. Try again.'; }
+    b.disabled = false;
+  }
+  fetch(API + '/api/shares/' + ID, {mode: 'cors', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer'}).then(function (r) {
+    if (r.status === 404) { gone(); return null; }
+    if (r.status === 429) { gone('Too many requests', 'Wait a minute and reload this page.'); return null; }
+    if (!r.ok) throw new Error('bad status'); return r.json();
+  }).then(function (j) { if (j) show(j); }).catch(function () { gone('Could not open this link', navigator.onLine === false ? 'You are offline. Reconnect and reload this page.' : 'Check your connection and reload this page.'); });
+  window.addEventListener('hashchange', function () { location.reload(); });
+})();
+</script>
+</body>
+</html>
