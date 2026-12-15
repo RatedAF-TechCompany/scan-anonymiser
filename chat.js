@@ -9,6 +9,9 @@
 const A = window.__scanAnon; if (!A) return;
 const $ = id => document.getElementById(id);
 const chatEl = $('chat'), body = $('cBody'), logEl = $('cLog'), ED = $('editor');
+// v18: Moremi-style layout. While nothing is in the log the hero and composer sit in the middle of the page; once something is sent the chat flows above and the composer drops to the bottom.
+const syncEmpty = () => chatEl.classList.toggle('is-empty', !logEl.children.length);
+syncEmpty(); new MutationObserver(syncEmpty).observe(logEl, {childList: true});
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const hhmm = () => new Date().toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
@@ -75,8 +78,8 @@ function renderTray() {
   const n = tray.length;
   trayEl.hidden = !n; sendBtn.disabled = !n;
   pill.classList.toggle('ready', !!n);
-  pillTxt.textContent = n ? n + ' ' + plural(n, 'scan') + ' ready · press send' : 'Add scans to anonymise';
-  pill.setAttribute('aria-label', n ? n + ' ' + plural(n, 'scan') + ' ready. Add more' : 'Add scans to anonymise');
+  pillTxt.textContent = n ? n + ' ' + plural(n, 'scan') + ' ready · press send' : 'Add scans to anonymise…';
+  pill.setAttribute('aria-label', n ? n + ' ' + plural(n, 'scan') + ' ready. Add more' : 'Add scans to anonymise…');
 }
 const pick = () => fileIn.click();
 $('cAttach').onclick = pick; pill.onclick = pick;
