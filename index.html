@@ -1630,15 +1630,48 @@ const wmNorm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 function ownWmWord(tx) {
   const n = wmNorm(tx); if (n.length < 4) return false;
   const ts = [settings.wm && settings.wm.text, ...OWN_WM].map(wmNorm).filter(t => t.length >= 4);
-  return ts.some(t => t === n || (n.length >= 5 && t.includes(n)) || (n.length > t.length && n.includes(t) && n.length - t.length <= 2) || (n.length >= 6 && ScanV7.lev(n, t, 3) <= Math.max(1, Math.floor(t.length * 0.25))));
+  return ts.some(t => t === n || (n.length >= Math.max(5, Math.ceil(t.length * 0.6)) && t.includes(n)) || (n.length >= 5 && t.startsWith(n)) || (n.length > t.length && n.includes(t) && n.length - t.length <= 2) || (n.length >= 6 && ScanV7.lev(n, t, 3) <= Math.max(1, Math.floor(t.length * 0.25))));
+}
+// v16: a word is the burned-in watermark only when it reads as most of it, or it is a piece glued to such a word on the same line
+// ('Officeof' + 'najib'). A word that merely occurs inside the watermark ('Najib' in 'Officeofnajib') is NOT the watermark: it may be a name.
+// c reads as a piece of a watermark text (allowing OCR slips: about one wrong letter in four)
+function wmApprox(c, ts) {
+  return ts.some(t => { if (t.includes(c)) return true; if (c.length < 5) return false; const m = Math.max(1, Math.floor(c.length * 0.25));
+    for (let L = c.length - 1; L <= c.length + 1; L++) for (let i = 0; i + L <= t.length; i++) if (ScanV7.lev(c, t.slice(i, i + L), m) <= m) return true;
+    return false; });
+}
+function ownWmList(list) {
+  const ts = [settings.wm && settings.wm.text, ...OWN_WM].map(wmNorm).filter(t => t.length >= 4);
+  const strong = list.filter(w => ownWmWord(w.text));
+  // a run of 2-4 words glued on one line that together read as the watermark ('Offic' 'ceo' 'najl' = 'Officeofnajib')
+  const rows = list.slice().sort((a, b) => a.x - b.x);
+  for (const a of rows) {
+    let run = [a], c = wmNorm(a.text);
+    for (let k = 0; k < 3; k++) {
+      const last = run[run.length - 1], nx = rows.find(w => !run.includes(w) && w.x >= last.x + last.w * 0.5 && Math.min(last.y + last.h, w.y + w.h) - Math.max(last.y, w.y) > 0.5 * Math.min(last.h, w.h) && w.x - (last.x + last.w) < 0.8 * Math.max(last.h, w.h));
+      if (!nx) break; run.push(nx); c += wmNorm(nx.text);
+      if (ts.some(t => c.length >= 0.6 * t.length) && wmApprox(c, ts)) { for (const w of run) if (!strong.includes(w)) strong.push(w); break; }
+    }
+  }
+  if (!strong.length) return strong;
+  const out = strong.slice();
+  for (const w of list) {
+    const n = wmNorm(w.text); if (out.includes(w) || n.length < 2 || !ts.some(t => t.includes(n))) continue;
+    const glued = strong.some(s => Math.min(s.y + s.h, w.y + w.h) - Math.max(s.y, w.y) > 0.5 * Math.min(s.h, w.h) && Math.max(w.x - (s.x + s.w), s.x - (w.x + w.w)) < 0.8 * Math.max(s.h, w.h)
+      && wmApprox(w.x >= s.x ? wmNorm(s.text) + n : n + wmNorm(s.text), ts));
+    if (glued) out.push(w);
+  }
+  return out;
 }
 function spansFor(t, words, weak) {
-  const own = [...words, ...weak].filter(w => ownWmWord(w.text));
+  const own = ownWmList([...words, ...weak]);   // v16 (was: any word inside the watermark text)
   t._ownWm = own.map(w => ({x: w.x, y: w.y, w: w.w, h: w.h, text: w.text}));
   if (own.length) { words = words.filter(w => !own.includes(w)); weak = weak.filter(w => !own.includes(w)); }   // v7: v6.1 rules (incl. video safe mode), then the DICOM file's own name, ID, dates and clinic, allowing OCR slips; weak reads count too
   let spans = spansBase(t, words, weak);
   spans = spans.filter(sp => !(sp.redact && !sp.strong && sp.cls === 'NAME' && spans.some(k => !k.redact && k.idl && overlap(k, sp) > 0.6 * sp.w * sp.h)));   // v15
   try { spans.push(...fieldBoxSpans(t, spans)); } catch (e) { console.error(e); }   // v15
+  try { spans = absorbIdentityRuns(t, spans, weak); } catch (e) { console.error(e); }   // v16: a name split by OCR is one span
+  spans = spans.filter(sp => !(sp.redact && sp.cls === 'ID' && !/[A-Za-z]/.test(sp.text || '') && !(sp.whys || []).some(y => /label/.test(y)) && spans.some(k => !k.redact && /\d/.test(k.text || '') && overlap(k, sp) > 0.25 * sp.w * sp.h)));   // v16: '1014202' = the TIs / TIb / MI column read as one number
   if (t.tagTerms && t.tagTerms.length) {
     const tagSpans = ScanV7.matchTagTerms([...words, ...weak], t.tagTerms, protectedWord);
     if (tagSpans.length) {
@@ -1647,6 +1680,43 @@ function spansFor(t, words, weak) {
     }
   }
   return spans;
+}
+// v16: OCR often reads a name in pieces ('Zebrilla Naj' + 'ib'). The tail piece is no name on its own, so it was kept, never covered, and it
+// stopped the name box from growing over it ('ib' of Najib showed between two boxes, Zeb 15 Dec 2026). Once a span on a line is identity, every
+// broken-off piece right next to it on the same line joins it: kept pieces that are no readout, setting, label, brand or English word, and
+// low-confidence reads. A date only takes a split-off digit group ('14/12/20' + '26').
+// glued: no word space before it (< 0.18 x text height): then a 1-4 letter piece is part of the same word even when it spells a kept
+// abbreviation ('Zebril' + 'la', not LA = left atrium)
+function idFrag(tx, glued) {
+  const toks = String(tx || '').trim().split(/\s+/).filter(Boolean); if (!toks.length || toks.length > 2 || ownWmWord(tx)) return false;
+  if (glued && toks.length === 1 && /^[A-Za-z]{1,4}[,.]?$/.test(toks[0])) return true;
+  return toks.every(q => { const c = q.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, ''); if (!c) return true;
+    if (/\d/.test(c) || ScanClassifier.inKeep(c) || ScanClassifier.isBrand(c) || UNIT_RE.test(c) || /^[DLWHAV]\d$/i.test(c)) return false;
+    return c.length <= 4 || !ScanClassifier.isEnglish(c); });
+}
+function absorbIdentityRuns(t, spans, weak) {
+  const IDC = /^(NAME|ID|PERSONAL)$/, out = spans.map(s => ({...s}));
+  const sameLine = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5 * Math.min(a.h, b.h);
+  const cands = [...out.filter(k => !k.redact && !k.idl && !k.tight),
+    ...(weak || []).filter(w => !out.some(s => overlap(s, w) > 0.5 * w.w * w.h)).map(w => ({...w, redact: false, cls: 'TEXT', weakRead: true}))];
+  const gone = new Set();
+  for (const s of out) {
+    if (!s.redact || s.tight || !(IDC.test(s.cls) || (s.cls === 'TEXT' && s.zone === 'band') || s.cls === 'DATE')) continue;
+    const lh = Math.max(4, Math.min(s.h, ...((s.ws && s.ws.length) ? s.ws.map(w => w.h) : [s.h])));
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const k of cands) {
+        if (gone.has(k) || !sameLine(s, k) || k.h > 1.8 * lh || k.h < 0.4 * lh) continue;
+        const gr = k.x - (s.x + s.w), gl = s.x - (k.x + k.w);
+        const ok = s.cls === 'DATE' ? (/^\d{1,4}$/.test(String(k.text).trim()) && gr > -0.3 * lh && gr < 0.4 * lh)
+          : ((gr > -0.5 * lh && gr < 0.9 * lh) || (gl > -0.5 * lh && gl < 0.6 * lh)) && idFrag(k.text, (gr > -0.5 * lh && gr < 0.18 * lh) || (gl > -0.5 * lh && gl < 0.18 * lh));
+        if (!ok) continue;
+        s.text = k.x >= s.x ? s.text + ' ' + k.text : k.text + ' ' + s.text; unionInto(s, k);
+        s.ws = [...(s.ws || []), k]; s.absorbed = (s.absorbed || 0) + 1; gone.add(k); grew = true;
+      }
+    }
+  }
+  return out.filter(k => !gone.has(k));
 }
 // v15: GE / Philips style form field box beside an identity label ('Name [Martini, Giancarlo]', 'Pat ID [EXETP...]'): the whole box is
 // covered, tight to its border, even when the text inside it reads badly. Never a box that holds a kept readout (a table cell).
@@ -1823,14 +1893,16 @@ function buildDets(img, spans, heur, failSafe) {
   // (and a multi-word name often loses a trailing middle initial the same way: 'HUGHES, DAVID' of 'HUGHES, DAVID J', so it gets a smaller extension)
   // v12: header names get a little more room on the left (a split-off leading initial must not peek out; the right side already grows for trailing initials); padClamp still stops at readouts
   const padH = (r, p) => (r.redact && !r.tight && r.zone === 'band' && /^(NAME|TEXT|FACILITY)$/.test(r.cls) ? (() => { const e = r.h * 0.45, x0 = Math.max(0, p.x - e); return {...p, x: x0, w: p.x + p.w - x0}; })() : p);
-  const f = spans.map(x => (x.redact && !x.tight && /^(NAME|TEXT)$/.test(x.cls) ? {...x, w: Math.max(x.w, Math.min(img.w - x.x, x.w + x.h * (/\s/.test(x.text || '') ? (x.cls === 'NAME' ? 1.1 : 0) : 1.6), rightLimit(x) - x.x - x.h * 0.2))} : {...x}));
+  const f = spans.map(x => (x.redact && !x.tight && /^(NAME|TEXT)$/.test(x.cls) ? {...x, _ow: x.w, w: Math.max(x.w, Math.min(img.w - x.x, x.w + x.h * (/\s/.test(x.text || '') ? (x.cls === 'NAME' ? 1.1 : 0) : 1.6), rightLimit(x) - x.x - x.h * 0.2))} : {...x}));
   // text-like marks that no OCR read explains. v10: covered by default only in the header / footer strip, where patient banners live;
   // elsewhere (depth scale, calipers, readout panels) they are listed switched off so a missed number is not blacked out by guesswork
   const inStrip = h => !img._screen && ((h.y + h.h / 2) < 0.16 * img.h || (h.y + h.h / 2) > 0.94 * img.h);
   // v12: an unread mark inside a row of machine readouts ('HI M [PI 11.00] - 3.60') is part of the readout: listed, not covered
   const inReadoutRow = h => { const near = keepR.filter(k => sameLine(h, k) && Math.max(k.x - (h.x + h.w), h.x - (k.x + k.w)) < 2.5 * Math.max(h.h, k.h));
     const left = near.some(k => k.x + k.w <= h.x + h.w * 0.5), right = near.some(k => k.x >= h.x + h.w * 0.5), num = near.some(k => /\d/.test(k.text || ''));
-    return (left && right) || (num && h.x + h.w / 2 > img.w * 0.5); };
+    return (left && right) || (num && h.x + h.w / 2 > img.w * 0.5) || inSetCol(h); };
+  // v16: a short unread mark stacked in a column of kept readouts ('1.1' under 'TIb 0.1') is a setting value: listed, not covered
+  const inSetCol = h => (h.w <= 4 * h.h || (h.w <= 7 * h.h && h.x + h.w / 2 > 0.6 * img.w)) && keepR.some(k => /\d/.test(k.text || '') && Math.min(h.x + h.w, k.x + k.w) - Math.max(h.x, k.x) > 0.5 * h.w && Math.max(k.y - (h.y + h.h), h.y - (k.y + k.h)) < 1.2 * Math.max(h.h, k.h));
   const hh = heur.filter(h => h.verdict !== 'keep' && !f.some(o => overlap(pad(o, img), h) > 0.2 * h.w * h.h)).map(h => h.verdict === 'cover'
     ? ({...h, redact: true, cls: h.vcls || 'TEXT', text: h.read || h.text, why: 'reread', unread: false})
     : ({...h, redact: true, cls: 'MARK', unread: !failSafe && (!inStrip(h) || inReadoutRow(h))}));
@@ -1856,10 +1928,85 @@ function buildDets(img, spans, heur, failSafe) {
   const dets = [...f.map(x => ({...x, src: 'ocr'})), ...hh].map(r => {
     const p = padClamp(r, padH(r, pad(r, img))), k = key(r), keep = !r.redact;
     const cat = keep ? null : (r.cat || (r.cls === 'FACILITY' ? 'clinic' : 'patient'));
-    return {id: ++uid, key: k, src: r.src, text: r.text, conf: r.conf, cls: r.cls || 'TEXT', keep, cat, why: r.unread ? 'unread-mark' : (r.why || ''), user: user.has(k), on: user.has(k) ? user.get(k) : (!keep && !r.unread && catOn(cat)),
+    return {id: ++uid, ow: r._ow != null ? r._ow / img.w : null, key: k, src: r.src, text: r.text, conf: r.conf, cls: r.cls || 'TEXT', keep, cat, why: r.unread ? 'unread-mark' : (r.why || ''), user: user.has(k), on: user.has(k) ? user.get(k) : (!keep && !r.unread && catOn(cat)),
       raw: {x: r.x/img.w, y: r.y/img.h, w: r.w/img.w, h: r.h/img.h}, x: p.x/img.w, y: p.y/img.h, w: p.w/img.w, h: p.h/img.h};
   });
-  bridgeDets(img, dets, keepR); return dets;
+  try { inkGrow(img, dets, keepR); } catch (e) { console.error(e); }   // v16: pixel check, no sliver of a name left
+  bridgeDets(img, dets, keepR);
+  try { return mergeIdentityDets(img, dets, keepR); } catch (e) { console.error(e); return dets; }   // v16: one block per name
+}
+// v16: pixel check after covering. Past each edge of a cover, on the text band, any text pixels still showing (a letter OCR cut off or never
+// read) extend the cover until clean background (a word gap), a cell divider or kept text; ascenders / descenders too. Padding ~30% of the
+// text height. Ink that never ends (scan grain) changes nothing. Never onto kept text, another kind of cover or the app's own watermark.
+const GROW_CLS = /^(NAME|TEXT|ID|PERSONAL|DATE|TIME|FACILITY)$/;
+function inkGrow(img, dets, keepR) {
+  if (!img.canvas || isVid(img) || !self.PixelCore || !PixelCore.inkExtent) return;
+  const cx = img.canvas.getContext('2d', {willReadFrequently: true}), own = img._ownWm || [];
+  const PX = d => ({x: d.x * img.w, y: d.y * img.h, w: d.w * img.w, h: d.h * img.h}), RAW = d => ({x: d.raw.x * img.w, y: d.raw.y * img.h, w: d.raw.w * img.w, h: d.raw.h * img.h});
+  for (const d of dets) {
+    if (d.keep || d.src !== 'ocr' || d.why === 'field-box' || !GROW_CLS.test(d.cls)) continue;
+    const R = RAW(d), P = PX(d), lh = R.h; if (d.ow != null) R.w = Math.min(R.w, d.ow * img.w);   // the OCR text's own edge, not the widened box
+    if (lh < 5 || R.w < 3) continue;
+    const maxExt = inCone(img, R) ? 1.5 * lh : 12 * lh;
+    const vov = k => Math.min(R.y + R.h, k.y + k.h) - Math.max(R.y, k.y) > 0.25 * Math.min(R.h, k.h);
+    let lim0 = Math.max(0, R.x - maxExt), lim1 = Math.min(img.w, R.x + R.w + maxExt);
+    const others = dets.filter(o => o !== d && !o.keep && o.cat !== d.cat).map(RAW);
+    for (const k of [...keepR, ...own, ...others]) {
+      if (!vov(k) || overlap(k, R) > 0) continue;
+      if (k.x >= R.x + R.w) lim1 = Math.min(lim1, k.x - Math.max(1, 0.15 * lh)); else if (k.x + k.w <= R.x) lim0 = Math.max(lim0, k.x + k.w + Math.max(1, 0.15 * lh));
+    }
+    const sx0 = Math.max(0, Math.floor(Math.min(lim0, R.x) - 2)), sx1 = Math.min(img.w, Math.ceil(Math.max(lim1, R.x + R.w) + 2));
+    const sy0 = Math.max(0, Math.floor(R.y - lh)), sy1 = Math.min(img.h, Math.ceil(R.y + R.h + lh)), cw = sx1 - sx0, ch = sy1 - sy0;
+    if (cw < 4 || ch < 4) continue;
+    const px = cx.getImageData(sx0, sy0, cw, ch).data, g = new Float32Array(cw * ch);
+    for (let i = 0; i < g.length; i++) { const j = i * 4; g[i] = 0.299 * px[j] + 0.587 * px[j+1] + 0.114 * px[j+2]; }
+    const e = PixelCore.inkExtent(g, cw, ch, {bx0: R.x - sx0, bx1: R.x + R.w - sx0, by0: R.y - sy0, by1: R.y + R.h - sy0, lim0: lim0 - sx0, lim1: lim1 - sx0, lh, maxExt});
+    if (!e || e.runaway) continue;
+    const ix0 = e.x0 + sx0, ix1 = e.x1 + sx0, iy0 = e.y0 + sy0, iy1 = e.y1 + sy0, ph = Math.max(2, lh * 0.3), pw = Math.max(3, lh * 0.3);
+    let x0 = Math.min(P.x, Math.max(lim0, ix0 - pw)), x1 = Math.max(P.x + P.w, Math.min(lim1, ix1 + pw)), y0 = Math.min(P.y, iy0 - ph), y1 = Math.max(P.y + P.h, iy1 + ph);
+    for (const k of keepR) {   // never down / up into kept text on the line below / above
+      if (overlap(k, R) > 0 || Math.min(x1, k.x + k.w) - Math.max(x0, k.x) <= 0) continue;
+      if (k.y >= R.y + R.h - 1) y1 = Math.min(y1, Math.max(P.y + P.h, k.y - 1)); else if (k.y + k.h <= R.y + 1) y0 = Math.max(y0, Math.min(P.y, k.y + k.h + 1));
+    }
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(img.w, x1); y1 = Math.min(img.h, y1);
+    if (x0 < P.x - 0.5 || y0 < P.y - 0.5 || x1 > P.x + P.w + 0.5 || y1 > P.y + P.h + 0.5) {
+      d.x = x0 / img.w; d.y = y0 / img.h; d.w = (x1 - x0) / img.w; d.h = (y1 - y0) / img.h; d.grown = true;
+      const rx0 = Math.min(R.x, ix0), rx1 = Math.max(R.x + R.w, ix1); d.raw = {...d.raw, x: rx0 / img.w, w: (rx1 - rx0) / img.w};
+    }
+  }
+}
+// v16: covers of one kind (patient identity, or clinic) on one row with at most a word gap, or stacked on the next row, become ONE rectangle,
+// unless kept text would fall inside. Dates keep their own box (policy); boxes the user switched stay as they are.
+function mergeIdentityDets(img, dets, keepR) {
+  const grp = d => (d.keep || d.user || !d.on || d.why === 'field-box') ? null : /^(NAME|TEXT|ID|PERSONAL|MARK)$/.test(d.cls) ? 'id:' + d.cat : d.cls === 'FACILITY' ? 'fac:' + d.cat : null;
+  const PX = d => ({x: d.x * img.w, y: d.y * img.h, w: d.w * img.w, h: d.h * img.h}), lhOf = d => Math.max(4, d.raw.h * img.h);
+  let live = dets.slice();
+  for (let changed = true; changed; ) {
+    changed = false;
+    outer: for (const a of live) {
+      const ga = grp(a); if (!ga) continue; const A = PX(a);
+      for (const b of live) {
+        if (b === a || grp(b) !== ga) continue;
+        const B = PX(b), lh = Math.max(lhOf(a), lhOf(b));
+        const vo = Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y), ho = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x);
+        const sameRow = vo > 0.4 * Math.min(A.h, B.h) && -ho <= 1.0 * lh;
+        const stacked = a.cls !== 'MARK' && b.cls !== 'MARK' && ho > 0.3 * Math.min(A.w, B.w) && -vo <= 0.5 * lh;
+        if (!sameRow && !stacked) continue;
+        const ux = Math.min(A.x, B.x), uy = Math.min(A.y, B.y), U = {x: ux, y: uy, w: Math.max(A.x + A.w, B.x + B.w) - ux, h: Math.max(A.y + A.h, B.y + B.h) - uy};
+        if (U.w * U.h > 1.35 * (A.w * A.h + B.w * B.h - Math.max(0, ho) * Math.max(0, vo)) + 2 * lh * lh) continue;
+        if (keepR.some(k => overlap(k, U) > 0.1 * k.w * k.h)) continue;
+        if (live.some(o => o !== a && o !== b && !o.keep && grp(o) !== ga && (() => { const O = PX(o); return overlap(O, U) > 0.5 * O.w * O.h && overlap(O, A) + overlap(O, B) < 0.5 * O.w * O.h; })())) continue;
+        const ra = a.raw, rb = b.raw, rx = Math.min(ra.x, rb.x), ry = Math.min(ra.y, rb.y);
+        a.raw = {x: rx, y: ry, w: Math.max(ra.x + ra.w, rb.x + rb.w) - rx, h: Math.max(ra.y + ra.h, rb.y + rb.h) - ry};
+        a.text = (A.y + A.h / 2 < B.y || (sameRow && A.x <= B.x)) ? a.text + ' ' + b.text : b.text + ' ' + a.text;
+        if (CLS_RANK.indexOf(b.cls) >= 0 && CLS_RANK.indexOf(b.cls) < CLS_RANK.indexOf(a.cls)) a.cls = b.cls;
+        a.x = U.x / img.w; a.y = U.y / img.h; a.w = U.w / img.w; a.h = U.h / img.h; a.merged = (a.merged || 1) + (b.merged || 1);
+        if (a.why === 'unread-mark' && b.why !== 'unread-mark') a.why = b.why;
+        live = live.filter(q => q !== b); changed = true; break outer;
+      }
+    }
+  }
+  return live;
 }
 function bridgeDets(img, dets, keepR) {   // v13b
   const P = d => ({x: d.x * img.w, y: d.y * img.h, w: d.w * img.w, h: d.h * img.h});
@@ -2980,7 +3127,7 @@ if (location.protocol === 'file:') loadErrors = '<div class="alert b load">Opene
 setPreviewBtn(); showOut(); refreshAll();
 window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, resetApp, downloadAll, perf, flags: {get pixelWorker() { return !pwBroken; }},
   encodeVideo, videoOutSize, play, pause, scrubTo, player: P, get ready() { return ready; },
-  encodeGif, autoCropRect, applyAutoCrop, undo: () => $('bUndo').click(), hist, setMode, showOut, toggleDet, addBoxSynced, removeBoxSynced, setBlank, matchDet, wmPick, drawWatermark, sniffKind, filesFromEntries, decodeFile};
+  encodeGif, autoCropRect, applyAutoCrop, undo: () => $('bUndo').click(), hist, setMode, showOut, toggleDet, addBoxSynced, removeBoxSynced, setBlank, matchDet, wmPick, drawWatermark, sniffKind, filesFromEntries, decodeFile, spansFor, buildDets};
 // v7: offline app. The service worker only caches this folder's own files (see sw.js).
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !window.__noSW) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', {scope: './'}).then(r => { window.__swReg = r; }, e => { window.__swErr = String(e && e.message || e); }); });

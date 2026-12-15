@@ -220,5 +220,48 @@
     }
     return best ? {x: best.x, y: best.y, w: best.x1 - best.x, h: best.y1 - best.y} : null;
   }
-  root.PixelCore = {analyse, thresholdForOcr, textBlobs, findFieldBox};
+  // v16: the full ink extent of one line of text around a box that covers part of it. g: luma of a strip (w x h); o = {bx0, bx1: the text's
+  // known columns; by0, by1: its rows; lim0, lim1: never past these columns (kept text, picture edge); lh: text height; maxExt: give up when
+  // ink runs on further than this (scan grain, not text)}. Walks out column by column while there is ink on the text band, across letter and
+  // word gaps, and stops at clean background (a gap of gapK x lh), a cell divider (a line much taller than the text) or a limit.
+  // Returns {x0, x1, y0, y1} (ink extent, strip coordinates) or null when the text itself does not stand out from its background.
+  function inkExtent(g, w, h, o) {
+    const lh = Math.max(4, o.lh), by0 = Math.max(0, Math.floor(o.by0)), by1 = Math.min(h, Math.ceil(o.by1));
+    const bx0 = Math.max(0, Math.floor(o.bx0)), bx1 = Math.min(w, Math.ceil(o.bx1)), lim0 = Math.max(0, Math.floor(o.lim0 == null ? 0 : o.lim0)), lim1 = Math.min(w, Math.ceil(o.lim1 == null ? w : o.lim1));
+    if (by1 - by0 < 3 || bx1 - bx0 < 2) return null;
+    // background: median luma of the strip's rows above and below the text band (the band itself can be mostly letters); text contrast:
+    // 95th percentile of |luma - bg| inside the box
+    const hist = new Uint32Array(256); let n = 0;
+    for (let y = 0; y < h; y++) { if (y >= by0 && y < by1) continue; for (let x = 0; x < w; x++) { hist[Math.max(0, Math.min(255, g[y * w + x] | 0))]++; n++; } }
+    if (n < w) for (let y = by0; y < by1; y++) for (let x = 0; x < w; x++) { hist[Math.max(0, Math.min(255, g[y * w + x] | 0))]++; n++; }
+    let acc = 0, bg = 0; for (; bg < 256; bg++) { acc += hist[bg]; if (acc >= n / 2) break; }
+    const dh = new Uint32Array(256); let m = 0;
+    for (let y = by0; y < by1; y++) for (let x = bx0; x < bx1; x++) { dh[Math.min(255, Math.abs(g[y * w + x] - bg) | 0)]++; m++; }
+    let tc = 255; acc = 0; for (let v = 255; v >= 0; v--) { acc += dh[v]; if (acc >= m * 0.05) { tc = v; break; } }
+    if (tc < (o.minContrast || 40)) return null;
+    const T = Math.max(30, tc * 0.42), ink = (x, y) => Math.abs(g[y * w + x] - bg) > T;
+    const need = Math.max(1, Math.round((by1 - by0) * 0.06));
+    const colInk = x => { let c = 0; for (let y = by0; y < by1; y++) if (ink(x, y) && ++c >= need) return true; return false; };
+    const ty0 = Math.max(0, Math.round(by0 - lh * 0.9)), ty1 = Math.min(h, Math.round(by1 + lh * 0.9));
+    const divider = x => { if (ty1 - ty0 < (by1 - by0) * 1.6) return false; let c = 0; for (let y = ty0; y < ty1; y++) if (ink(x, y)) c++; return c >= 0.85 * (ty1 - ty0); };
+    const gapStop = Math.max(3, Math.round(lh * (o.gapK || 0.75))), maxExt = Math.max(lh, o.maxExt || 12 * lh);
+    const walk = (start, dir, lim) => {
+      let last = start, x = start + dir;
+      for (; dir > 0 ? x < lim : x >= lim; x += dir) {
+        if (Math.abs(x - start) > maxExt) return null;               // runaway: grain or a picture, not a word
+        if (divider(x)) break;
+        if (colInk(x)) last = x; else if (Math.abs(x - last) > gapStop) break;
+      }
+      return last;
+    };
+    const r = walk(bx1 - 1, 1, lim1), l = walk(bx0, -1, lim0);
+    if (r == null || l == null) return {x0: bx0, x1: bx1, y0: by0, y1: by1, runaway: true};
+    // rows: ascenders / descenders that the OCR box cut off, contiguous with the band, at most 0.6 x lh each way
+    const rowInk = y => { for (let x = l; x <= r; x++) if (ink(x, y)) return true; return false; };
+    let y0 = by0, y1 = by1; const vmax = Math.round(lh * 0.6);
+    while (y0 > 0 && by0 - y0 < vmax && rowInk(y0 - 1)) y0--;
+    while (y1 < h && y1 - by1 < vmax && rowInk(y1)) y1++;
+    return {x0: l, x1: r + 1, y0, y1, bg, T};
+  }
+  root.PixelCore = {analyse, thresholdForOcr, textBlobs, findFieldBox, inkExtent};
 })(typeof self !== 'undefined' ? self : this);
