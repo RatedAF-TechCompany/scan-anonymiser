@@ -820,9 +820,176 @@ body.dock-side #undoBar{bottom:24px}
 body.dock-side aside{position:sticky;top:12px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
 body.dock-side #dock{position:static;flex:none}
 body.dock-side .aside-scroll{overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1 1 auto;padding:2px 2px 4px;margin:-2px -2px 0;scrollbar-width:thin}
+
+/* ================= v17: WhatsApp-style chat (build-notes/v17/chat.css, inlined by patch_v17_chat.py) ================= */
+body.v17{margin:0;padding:0!important;height:100%;height:100dvh;overflow:hidden;background:linear-gradient(#DDEBFF 0,#DDEBFF 180px,#F3F6FB 180px);-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+.v17 .ci{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.c-app{position:fixed;inset:0;display:flex;flex-direction:column;background:#fff;color:#1A1A1A;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;z-index:1}
+@media (min-width:1000px) and (min-height:620px) and (hover:hover) and (pointer:fine){.c-app{inset:20px 0;margin:0 auto;width:min(1120px,calc(100vw - 48px));border-radius:12px;overflow:hidden;box-shadow:0 2px 6px rgb(11 20 40 / .06),0 18px 48px rgb(11 65 205 / .10)}}
+.c-head{flex:none;display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));min-height:60px;box-sizing:border-box;background:#fff;border-bottom:1px solid #E6ECF5;position:relative;z-index:3}
+.c-avatar{flex:none;width:42px;height:42px;border-radius:50%;background:#EEF4FF;display:flex;align-items:center;justify-content:center}
+.c-avatar .mark{width:26px;height:26px}
+.c-ttl{flex:1 1 auto;min-width:0}
+.c-ttl h1{margin:0;font-size:1.0625rem;line-height:1.25;font-weight:600;letter-spacing:-.01em;color:#1A1A1A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-status{margin:1px 0 0;display:flex;align-items:center;gap:4px;font-size:.8125rem;color:#5B6577;line-height:1.3}
+.c-status .ci{width:14px;height:14px;stroke-width:2}
+.c-ic{flex:none;width:44px;height:44px;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:none;color:#3A4352;cursor:pointer;padding:0}
+.v17 .c-ic:hover{background:#EEF4FF;color:#0B41CD}
+.c-ic:focus-visible,.c-round:focus-visible,.c-pill:focus-visible,.c-btn:focus-visible,.c-cell:focus-visible,.c-x:focus-visible{outline:2px solid #0B41CD;outline-offset:2px}
+.c-menuwrap{position:relative}
+.c-menu{position:absolute;right:0;top:48px;min-width:220px;background:#fff;border-radius:10px;box-shadow:0 2px 5px rgb(11 20 26 / .16),0 12px 32px rgb(11 20 26 / .12);padding:6px 0;display:flex;flex-direction:column;z-index:20}
+.c-menu[hidden]{display:none}
+.c-menu a,.c-menu button{display:block;text-align:left;padding:12px 18px;font:400 .9375rem/1.3 inherit;font-family:inherit;color:#1A1A1A;text-decoration:none;background:none;border:0;border-radius:0;min-height:0;width:100%;cursor:pointer}
+.v17 .c-menu a:hover,.v17 .c-menu button:hover{background:#F2F6FD;color:#0B41CD}
+.c-menu #cClear{border-top:1px solid #EEF1F6;margin-top:4px;color:#B42318}
+
+.c-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:linear-gradient(180deg,#DDEBFF 0%,#EEF4FF 38%,#fff 100%);padding:14px max(12px,env(safe-area-inset-right)) 18px max(12px,env(safe-area-inset-left))}
+@media (min-width:700px){.c-body{padding:20px 6% 24px}}
+.c-intro{display:flex;flex-direction:column;align-items:center;gap:10px;margin:4px 0 14px}
+.c-card{max-width:440px;background:rgb(255 255 255 / .92);border-radius:12px;padding:16px 20px;text-align:center;box-shadow:0 1px .5px rgb(11 20 26 / .10)}
+.c-card-t{margin:0 0 6px;font-size:.8125rem;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#0B41CD}
+.c-card-d{margin:0;font-size:.9375rem;line-height:1.45;color:#2B3240}
+.c-card-h{margin:10px 0 0;font-size:.8125rem;color:#5B6577}
+.c-sys{display:inline-flex;align-items:center;gap:6px;margin:0 auto;max-width:460px;text-align:center;font-size:.75rem;line-height:1.35;color:#4F5868;background:rgb(255 255 255 / .9);border-radius:8px;padding:6px 10px;box-shadow:0 1px .5px rgb(11 20 26 / .08)}
+.c-sys .ci{width:14px;height:14px;stroke-width:2;color:#0B41CD}
+.c-log{display:flex;flex-direction:column;gap:2px}
+.c-log>.c-sys{align-self:center;margin:8px auto}
+.c-row{display:flex;margin:6px 0;animation:c-in .28s cubic-bezier(.2,.8,.2,1) both}
+.c-row.out{justify-content:flex-end}
+.c-row.in{flex-direction:column;align-items:flex-start}
+@keyframes c-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+.c-bub{position:relative;max-width:min(82%,440px);border-radius:10px;padding:3px;box-shadow:0 1px .5px rgb(11 20 26 / .13);box-sizing:border-box}
+.c-out{background:#0B41CD;color:#fff;border-top-right-radius:3px}
+.c-in{background:#fff;color:#1A1A1A;border-top-left-radius:3px}
+.c-grid{display:grid;grid-template-columns:1fr 1fr;gap:3px;width:min(300px,66vw);border-radius:7px;overflow:hidden}
+@media (min-width:700px){.c-grid{width:360px}}
+.c-grid.n1{grid-template-columns:1fr}
+.c-grid.odd>:first-child{grid-column:1 / -1}
+.c-cell{position:relative;display:block;padding:0;margin:0;border:0;border-radius:0;background:#0d0d0d;aspect-ratio:1;overflow:hidden;cursor:pointer;min-height:0;width:100%}
+.c-grid.n1 .c-cell,.c-grid.odd>.c-cell:first-child{aspect-ratio:4/3}
+.c-cell img,.c-cell video{width:100%;height:100%;object-fit:cover;display:block}
+.c-grid.n1 .c-cell img,.c-grid.n1 .c-cell video{object-fit:contain}
+.c-tile{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#fff;font-size:.6875rem;font-weight:600;letter-spacing:.06em;background:#1d2533}
+.c-tile .ci{width:22px;height:22px}
+.c-play{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgb(0 0 0 / .55);display:flex;align-items:center;justify-content:center;color:#fff;pointer-events:none}
+.c-play svg{width:18px;height:18px;fill:#fff;stroke:none;margin-left:2px}
+.c-txt{margin:0;padding:6px 8px 0;font-size:.9375rem;line-height:1.42;overflow-wrap:anywhere}
+.c-note{margin:6px 8px 0;padding:6px 8px;font-size:.8125rem;line-height:1.4;background:#FFF6E5;color:#6B4400;border-radius:6px}
+.c-meta{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:2px 7px 3px;font-size:.6875rem;line-height:1;opacity:.72}
+.c-meta .ci{width:15px;height:15px;stroke-width:2}
+.c-out .c-meta{color:#fff;opacity:.85}
+.c-meta .c-edit{margin-right:auto;opacity:1}
+.c-edit{display:inline-flex;align-items:center;gap:4px;border:0;background:none;color:#0B41CD;font:500 .8125rem/1 inherit;font-family:inherit;padding:8px 4px;min-height:32px;cursor:pointer;border-radius:4px}
+.c-edit .ci{width:16px;height:16px}
+.v17 .c-edit:hover{background:#EEF4FF}
+.c-row.gone{animation:c-gone .5s cubic-bezier(.4,0,.2,1) forwards;overflow:hidden}
+@keyframes c-gone{0%{opacity:1;transform:none}45%{opacity:0;transform:scale(.9) translateX(16px)}100%{opacity:0;transform:scale(.9) translateX(16px);height:0;margin:0}}
+.c-acts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 2px}
+.v17 .c-btn{width:auto;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:0 15px;border:1px solid #0B41CD;border-radius:2px;background:#fff;color:#0B41CD;font:500 .9063rem/1 inherit;font-family:inherit;letter-spacing:0;cursor:pointer;text-decoration:none;white-space:nowrap;box-sizing:border-box}
+.c-btn .ci{width:18px;height:18px}
+.v17 .c-btn.pri{background:#0B41CD;color:#fff;border-color:#0B41CD}
+.v17 .c-btn:not(:disabled):hover{background:#EEF4FF;color:#0B41CD}
+.v17 .c-btn.pri:not(:disabled):hover{background:#0A36AB;color:#fff;border-color:#0A36AB}
+.c-btn:disabled{opacity:.55;cursor:default}
+@media (max-width:440px){.c-acts{flex-wrap:nowrap;gap:6px}.c-acts .c-btn{padding:0 10px;gap:5px;font-size:.875rem}.c-acts .c-btn .ci{width:16px;height:16px}}
+.c-btn.ok{border-color:#0B7A3E;color:#0B7A3E}
+.c-btn.pri.ok{background:#0B7A3E;color:#fff}
+.c-linkline{margin:2px 0 4px;max-width:min(92vw,520px);font-size:.8125rem;line-height:1.4;color:#4F5868;overflow-wrap:anywhere}
+.c-linkline a{color:#0B41CD}
+.c-typing{display:inline-flex;align-items:center;gap:10px;padding:10px 14px;font-size:.875rem;color:#4F5868}
+.c-dots{display:inline-flex;gap:4px}
+.c-dots i{width:7px;height:7px;border-radius:50%;background:#9AA6BA;animation:c-dot 1.2s infinite ease-in-out}
+.c-dots i:nth-child(2){animation-delay:.15s}.c-dots i:nth-child(3){animation-delay:.3s}
+@keyframes c-dot{0%,60%,100%{transform:none;opacity:.55}30%{transform:translateY(-4px);opacity:1}}
+.c-busy{position:absolute;inset:3px;border-radius:7px;background:rgb(255 255 255 / .75);display:flex;align-items:center;justify-content:center;font-size:.875rem;color:#0B41CD;font-weight:500}
+
+.c-foot{flex:none;background:#F4F7FC;border-top:1px solid #E6ECF5;padding:8px max(10px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));position:relative;z-index:2}
+.c-tray{max-width:980px;margin:0 auto 8px}
+.c-tray[hidden]{display:none}
+.c-tray-in{display:flex;gap:8px;overflow-x:auto;padding:6px 2px 2px;scrollbar-width:thin}
+.c-ti{position:relative;flex:none;width:68px;height:68px;border-radius:8px;overflow:visible;animation:c-in .22s ease both}
+.c-ti .c-th{width:68px;height:68px;border-radius:8px;overflow:hidden;background:#1d2533;border:1px solid #DCE3EE;box-sizing:border-box}
+.c-ti img,.c-ti video{width:100%;height:100%;object-fit:cover;display:block}
+.c-x{position:absolute;top:-6px;right:-6px;width:26px;height:26px;min-width:26px;min-height:26px;border-radius:50%;border:2px solid #F4F7FC;background:#1A1A1A;color:#fff;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.c-x .ci{width:14px;height:14px;stroke-width:2.4}
+.c-x::after{content:"";position:absolute;inset:-9px}
+.v17 .c-x:hover{background:#B42318;color:#fff}
+.c-comp{display:flex;align-items:center;gap:8px;max-width:980px;margin:0 auto}
+.c-round{flex:none;width:46px;height:46px;min-width:46px;min-height:46px;max-height:46px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;transition:background .15s,transform .1s}
+.c-round:active{transform:scale(.94)}
+.c-plus{background:#fff;border:1.5px solid #C9D3E3;color:#0B41CD}
+.v17 .c-plus:hover{background:#EEF4FF;color:#0B41CD}
+.c-plus .ci{width:26px;height:26px;stroke-width:2}
+.c-send{background:#0B41CD;border:0;color:#fff}
+.c-send .ci{stroke-width:2.2}
+.v17 .c-send:not(:disabled):hover{background:#0A36AB;color:#fff}
+.c-send:disabled{background:#C9D3E3;color:#fff;cursor:default}
+.c-pill{flex:1 1 auto;min-width:0;min-height:46px;border-radius:23px;border:1px solid #DCE3EE;background:#fff;color:#7A8496;font:400 .9688rem/1.2 inherit;font-family:inherit;text-align:left;padding:0 18px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-pill.ready{color:#1A1A1A}
+.v17 .c-pill{display:flex;align-items:center;justify-content:flex-start}
+.c-pill>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v17 .c-pill:hover{background:#fff;color:#0B41CD}
+.c-drop{position:absolute;inset:8px;border:2px dashed #0B41CD;border-radius:12px;background:rgb(221 235 255 / .85);display:flex;align-items:center;justify-content:center;font-size:1.125rem;font-weight:500;color:#0B41CD;z-index:30;pointer-events:none}
+.c-drop[hidden]{display:none}
+.c-toast{position:absolute;left:50%;top:calc(72px + env(safe-area-inset-top));transform:translate(-50%,-10px);background:#1A1A1A;color:#fff;font-size:.875rem;padding:10px 16px;border-radius:20px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:40;max-width:86%;text-align:center}
+.c-toast.show{opacity:1;transform:translate(-50%,0)}
+
+.c-sheet{border:0;padding:0;margin:auto auto 0;width:100%;max-width:100%;border-radius:16px 16px 0 0;box-shadow:0 -8px 40px rgb(11 20 26 / .2);font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1A1A1A}
+@media (min-width:640px){.c-sheet{margin:auto;max-width:440px;border-radius:12px}}
+.c-sheet::backdrop{background:rgb(11 20 40 / .35)}
+.c-sheet-in{padding:22px 20px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.c-sheet h2{margin:0;font-size:1.1875rem;font-weight:600;letter-spacing:-.01em}
+.c-sheet-p{margin:0;font-size:.9063rem;line-height:1.45;color:#4F5868}
+.c-field{display:flex;flex-direction:column;gap:6px;font-size:.8125rem;color:#4F5868}
+.c-field input{font:400 1rem/1.3 inherit;font-family:inherit;min-height:48px;padding:0 14px;border:1px solid #C9D3E3;border-radius:2px;color:#1A1A1A;background:#fff;box-sizing:border-box;width:100%}
+.c-field input:focus{outline:2px solid #0B41CD;outline-offset:0;border-color:#0B41CD}
+.c-err{margin:0;font-size:.8438rem;color:#B42318}
+.c-err[hidden],.c-sheet-done[hidden]{display:none}
+.c-sheet-btns,.c-sheet-done{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.c-sheet-btns .c-btn,.c-sheet-done .c-btn{min-width:110px}
+
+.c-viewer{border:0;padding:0;margin:0;width:100%;height:100%;max-width:100%;max-height:100%;background:#0b0b0b;color:#fff}
+.c-viewer::backdrop{background:#0b0b0b}
+.c-viewer[open]{display:flex;flex-direction:column}
+.c-v-bar{flex:none;display:flex;align-items:center;gap:8px;padding:calc(6px + env(safe-area-inset-top)) 10px 6px}
+.c-viewer .c-ic{color:#fff}
+.v17 .c-viewer .c-ic:hover{background:rgb(255 255 255 / .12);color:#fff}
+.c-v-n{flex:1;font-size:.9375rem}
+.c-v-edit{display:inline-flex;align-items:center;gap:6px;border:1px solid rgb(255 255 255 / .5);background:none;color:#fff;border-radius:2px;min-height:40px;padding:0 14px;font:500 .875rem/1 inherit;font-family:inherit;cursor:pointer}
+.c-v-edit .ci{width:17px;height:17px}
+.v17 .c-v-edit:hover{background:rgb(255 255 255 / .12);color:#fff}
+.c-v-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 0 calc(10px + env(safe-area-inset-bottom))}
+.c-v-stage img,.c-v-stage video{max-width:100%;max-height:100%;object-fit:contain}
+.c-v-prev,.c-v-next{position:absolute;top:50%;margin-top:-22px;background:rgb(0 0 0 / .35)!important}
+.c-v-prev{left:8px}.c-v-next{right:8px}
+.c-v-prev[hidden],.c-v-next[hidden],.c-v-edit[hidden]{display:none}
+
+/* the v16 editor in a sheet */
+body.v17 #dock{display:none!important}
+#editor{position:fixed;inset:0;z-index:50;background:#fff;display:flex;flex-direction:column;visibility:hidden;transform:translateY(100%);transition:transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s linear .3s}
+#editor.open{visibility:visible;transform:none;transition:transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s}
+@media (min-width:1000px) and (min-height:620px) and (hover:hover) and (pointer:fine){#editor{inset:20px 0;margin:0 auto;width:min(1120px,calc(100vw - 48px));border-radius:12px;overflow:hidden;box-shadow:0 18px 48px rgb(11 65 205 / .16)}}
+.ed-bar{flex:none;display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(8px,env(safe-area-inset-left));min-height:60px;box-sizing:border-box;border-bottom:1px solid #E6ECF5;background:#fff}
+.ed-ttl{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.ed-ttl b{font-size:1.0625rem;font-weight:600}
+.ed-ttl span{font-size:.8125rem;color:#5B6577;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#editor header.site,#editor .titleblock,#editor #drop,#editor #dropErr,#editor .info-row,#editor footer.sitefoot,#editor .totop,#editor #dock,#editor #bStartAgain,#editor #jrn-share-slot{display:none!important}
+#editor .wrap{padding-top:16px;padding-bottom:40px}
+#editor.ed-noimg main{display:none}
+#editor.ed-noimg aside{display:flex!important}
+#editor.ed-noimg .wrap{max-width:600px}
+#editor.ed-noimg #foundBox{display:none}
+body.v17 #app{min-height:0}
+/* the info dialog now lives outside the editor; How it works sits in it */
+.info-dlg .c-steps{margin:28px 0 0;padding:0}
+.info-dlg .c-steps ol{grid-template-columns:minmax(0,1fr)!important;gap:12px}
+.info-dlg .c-steps li{min-height:0!important}
+.info-dlg.about-only .c-steps{display:block}
+@media (prefers-reduced-motion:reduce){.c-row,.c-ti{animation:none}.c-row.gone{animation-duration:.01s}#editor,#editor.open{transition:none}.c-dots i{animation:none}}
 </style>
 </head>
-<body>
+<body class="v17">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
@@ -843,8 +1010,101 @@ body.dock-side .aside-scroll{overflow-y:auto;overscroll-behavior:contain;min-hei
   <symbol id="i-autocrop" viewBox="0 0 24 24"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><path d="M12 7l-5 9h10z"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></symbol>
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="18.5" r="1.2"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5L12 13l8.5-6.5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/></symbol>
+  <symbol id="i-tick" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
 </svg>
 
+<!-- v17: the chat. Add scans with +, press send; the originals are deleted from the page and the clean copies come back as a reply. -->
+<div id="chat" class="c-app">
+  <div class="c-head" role="banner">
+    <a class="c-avatar" href="./" aria-label="Just Remove Names, home"><svg class="mark" viewBox="0 0 34 34" aria-hidden="true" focusable="false"><rect x="1" y="1" width="32" height="32" rx="7" fill="none" stroke="#0B41CD" stroke-width="2"/><rect x="7" y="9" width="20" height="5" fill="#0B41CD"/><rect x="7" y="17" width="12" height="3" fill="#0B41CD" opacity=".45"/><rect x="7" y="23" width="16" height="3" fill="#0B41CD" opacity=".45"/></svg></a>
+    <div class="c-ttl">
+      <h1>Just Remove Names</h1>
+      <p class="c-status"><svg class="ci" aria-hidden="true"><use href="#i-lock"/></svg><span>Anonymised on your device</span></p>
+    </div>
+    <button type="button" class="c-ic" id="cTune" aria-label="Edit and settings" title="Edit and settings"><svg class="ci" aria-hidden="true"><use href="#i-tune"/></svg></button>
+    <div class="c-menuwrap">
+      <button type="button" class="c-ic" id="cMenuBtn" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="cMenu" title="Menu"><svg class="ci" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <nav class="c-menu" id="cMenu" aria-label="Site" hidden>
+        <button type="button" data-info="about" aria-haspopup="dialog" aria-controls="infoDlg">About &amp; privacy</button>
+        <button type="button" data-info="covered" aria-haspopup="dialog" aria-controls="infoDlg">What gets covered?</button>
+        <a href="guides/remove-name-from-baby-scan.html">Baby scan guide</a>
+        <a href="guides/anonymise-ultrasound-images.html">Ultrasound guide</a>
+        <a href="mailto:hello@justremovenames.com">Contact</a>
+        <button type="button" id="cClear">Clear chat</button>
+      </nav>
+    </div>
+  </div>
+  <div class="c-body" id="cBody" role="main">
+    <div class="c-intro">
+      <div class="c-card">
+        <p class="c-card-t">Just Remove Names</p>
+        <p class="c-card-d">Anonymise every detail on an image before publishing to prevent GDPR and other data protection issues.</p>
+        <p class="c-card-h">Tap <b>+</b> to add scans, then press send. Clean copies come back here.</p>
+      </div>
+      <p class="c-sys"><svg class="ci" aria-hidden="true"><use href="#i-lock"/></svg><span>Scans are cleaned on this device. Nothing is uploaded unless you email or copy a link.</span></p>
+    </div>
+    <div class="c-log" id="cLog" aria-live="polite" aria-relevant="additions"></div>
+  </div>
+  <div class="c-foot">
+    <div class="c-tray" id="cTray" hidden><div class="c-tray-in" id="cTrayIn" role="list" aria-label="Scans ready to send"></div></div>
+    <div class="c-comp">
+      <button type="button" class="c-round c-plus" id="cAttach" aria-label="Add scans" title="Add scans"><svg class="ci" aria-hidden="true"><use href="#i-plus"/></svg></button>
+      <button type="button" class="c-pill" id="cPill"><span id="cPillTxt">Add scans to anonymise</span></button>
+      <button type="button" class="c-round c-send" id="cSend" aria-label="Send" title="Send" disabled><svg class="ci" aria-hidden="true"><use href="#i-send"/></svg></button>
+      <input id="cFile" type="file" multiple accept="image/*,video/*,.mp4,.m4v,.mov,.webm,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
+    </div>
+  </div>
+  <div class="c-drop" id="cDrop" hidden><span>Drop scans to add them</span></div>
+  <div class="c-toast" id="cToast" role="status" aria-live="polite"></div>
+</div>
+
+<dialog class="c-sheet" id="cEmail" aria-labelledby="cEmailT">
+  <form method="dialog" class="c-sheet-in" id="cEmailForm" novalidate>
+    <h2 id="cEmailT">Email the clean copies</h2>
+    <p class="c-sheet-p" id="cEmailP">We make a link to the anonymised copies that expires in 24 hours, then open your email app with it ready to send.</p>
+    <label class="c-field"><span>Send to</span><input type="email" id="cEmailTo" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="name@example.com" required></label>
+    <p class="c-err" id="cEmailErr" role="alert" hidden></p>
+    <div class="c-sheet-done" id="cEmailDone" hidden>
+      <a class="c-btn pri" id="cEmailOpen" href="#">Open email</a>
+      <button type="button" class="c-btn" id="cEmailCopy">Copy link</button>
+    </div>
+    <div class="c-sheet-btns" id="cEmailBtns">
+      <button type="button" class="c-btn" id="cEmailCancel" value="cancel">Cancel</button>
+      <button type="submit" class="c-btn pri" id="cEmailGo">Send</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="c-viewer" id="cViewer" aria-label="Clean copy">
+  <div class="c-v-bar">
+    <button type="button" class="c-ic c-v-x" id="cVClose" aria-label="Close"><svg class="ci" aria-hidden="true"><use href="#i-close"/></svg></button>
+    <span class="c-v-n" id="cVN"></span>
+    <button type="button" class="c-v-edit" id="cVEdit"><svg class="ci" aria-hidden="true"><use href="#i-pencil"/></svg><span>Edit</span></button>
+  </div>
+  <div class="c-v-stage" id="cVStage"></div>
+  <button type="button" class="c-ic c-v-prev" id="cVPrev" aria-label="Previous"><svg class="ci" aria-hidden="true"><use href="#i-back"/></svg></button>
+  <button type="button" class="c-ic c-v-next" id="cVNext" aria-label="Next"><svg class="ci" aria-hidden="true"><use href="#i-fwd"/></svg></button>
+</dialog>
+
+<!-- v17: the full v16 editor and settings, opened by the tune button or Edit. Kept intact so every feature still works. -->
+<div id="editor" class="ed" aria-hidden="true" inert>
+  <div class="ed-bar">
+    <button type="button" class="c-ic" id="edBack" aria-label="Back to the chat"><svg class="ci" aria-hidden="true"><use href="#i-back"/></svg></button>
+    <div class="ed-ttl"><b>Edit &amp; settings</b><span id="edHint">Changes update the reply when you tap Done.</span></div>
+    <button type="button" class="c-btn pri" id="edDone">Done</button>
+  </div>
+  <div class="ed-scroll" id="edScroll">
 <div id="app">
 <header class="site" id="top">
   <div class="hd row1">
@@ -861,7 +1121,7 @@ body.dock-side .aside-scroll{overflow-y:auto;overscroll-behavior:contain;min-hei
 
 <div class="wrap">
 <div class="titleblock">
-  <h1 class="hero-h">Just Remove Names</h1>
+  <p class="hero-h">Just Remove Names</p>
   <p id="title">Hide patient details</p>
   <p class="sub" id="sub">Black out names and dates on your scans, right on your device.</p>
   <div class="hero-cta">
@@ -998,15 +1258,38 @@ body.dock-side .aside-scroll{overflow-y:auto;overscroll-behavior:contain;min-hei
   <button type="button" class="info-btn" data-info="covered" aria-haspopup="dialog" aria-expanded="false" aria-controls="infoDlg"><span class="info-i" aria-hidden="true">i</span><span>What gets covered?</span></button>
 </div>
 
-<section class="steps" id="how" aria-labelledby="stepsH">
-  <h2 id="stepsH">How it works</h2>
-  <ol>
-    <li><span class="n">Step 1</span><b>Drop it in</b><p>Photos, videos or DICOM. It opens right here in your browser.</p></li>
-    <li><span class="n">Step 2</span><b>Check the black boxes</b><p>Names, IDs and dates are found and covered. Tap to add or remove any.</p></li>
-    <li><span class="n">Step 3</span><b>Save or share</b><p>Download clean copies, or tap Copy 24-hour link for a link that expires after 24 hours.</p></li>
-  </ol>
-</section>
 
+</div><!-- /.wrap -->
+
+<footer class="sitefoot">
+  <div class="in">
+    <span>Just Remove Names. Check every image by eye before you post.</span>
+    <a href="mailto:hello@justremovenames.com">hello@justremovenames.com</a>
+    <nav class="foot-guides" aria-label="Guides">
+      <a href="guides/remove-name-from-baby-scan.html">Baby scan guide</a>
+      <a href="guides/anonymise-ultrasound-images.html">Ultrasound guide</a>
+    </nav>
+  </div>
+</footer>
+<a class="totop" id="toTop" href="#top" aria-label="Back to top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></a>
+</div><!-- /#app -->
+
+<div id="undoBar" role="status" aria-live="polite" hidden><span id="undoMsg"></span><button type="button" id="bUndoRemove">Undo</button></div>
+<div id="dock">
+  <div class="dock-in">
+    <div class="dock-btns">
+    <button id="bDownload" class="pri" disabled hidden>
+      <span class="swap">
+        <span class="a"><span id="bDownloadLbl">Download images</span></span>
+        <span class="b" aria-hidden="true"><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg> Downloaded</span>
+      </span>
+    </button>
+    <button id="bShareLink" class="sec2" type="button" disabled hidden><span id="bShareLbl">Copy 24-hour link</span></button>
+    </div>
+  </div>
+</div>
+</div>
+</div><!-- /#editor -->
 <dialog class="info-dlg" id="infoDlg" aria-labelledby="infoTitle">
   <div class="dlg-in">
     <div class="dlg-head">
@@ -1043,37 +1326,16 @@ body.dock-side .aside-scroll{overflow-y:auto;overscroll-behavior:contain;min-hei
     <li><b>Stays on your device.</b> Names and dates are removed on your device before anything leaves it. Nothing is uploaded unless you tap Copy 24-hour link. That link opens on justremovenames.com and expires in 24 hours.</li>
   </ul>
     </section>
+<section class="steps c-steps" id="how" aria-labelledby="stepsH">
+  <h2 id="stepsH">How it works</h2>
+  <ol>
+    <li><span class="n">Step 1</span><b>Add your scans</b><p>Tap + and pick photos, videos or DICOM, as you would in a chat. They open right here in your browser.</p></li>
+    <li><span class="n">Step 2</span><b>Press send</b><p>Names, IDs and dates are found and blacked out on your device. The originals are then deleted from the page.</p></li>
+    <li><span class="n">Step 3</span><b>Download, email or copy a link</b><p>The clean copies come back as a reply. Download them all at once, email them, or copy a link that expires after 24 hours.</p></li>
+  </ol>
+</section>
   </div>
 </dialog>
-</div><!-- /.wrap -->
-
-<footer class="sitefoot">
-  <div class="in">
-    <span>Just Remove Names. Check every image by eye before you post.</span>
-    <a href="mailto:hello@justremovenames.com">hello@justremovenames.com</a>
-    <nav class="foot-guides" aria-label="Guides">
-      <a href="guides/remove-name-from-baby-scan.html">Baby scan guide</a>
-      <a href="guides/anonymise-ultrasound-images.html">Ultrasound guide</a>
-    </nav>
-  </div>
-</footer>
-<a class="totop" id="toTop" href="#top" aria-label="Back to top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/></svg></a>
-</div><!-- /#app -->
-
-<div id="undoBar" role="status" aria-live="polite" hidden><span id="undoMsg"></span><button type="button" id="bUndoRemove">Undo</button></div>
-<div id="dock">
-  <div class="dock-in">
-    <div class="dock-btns">
-    <button id="bDownload" class="pri" disabled hidden>
-      <span class="swap">
-        <span class="a"><span id="bDownloadLbl">Download images</span></span>
-        <span class="b" aria-hidden="true"><svg class="chk" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg> Downloaded</span>
-      </span>
-    </button>
-    <button id="bShareLink" class="sec2" type="button" disabled hidden><span id="bShareLbl">Copy 24-hour link</span></button>
-    </div>
-  </div>
-</div>
 
 <script src="vendor/dicomParser.min.js"></script>
 <script src="vendor/tesseract.min.js"></script>
@@ -3125,7 +3387,7 @@ document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false
 
 if (location.protocol === 'file:') loadErrors = '<div class="alert b load">Opened as a local file. The text finder needs a served page, such as GitHub Pages or <code>python3 -m http.server</code>. Everything else works.</div>';
 setPreviewBtn(); showOut(); refreshAll();
-window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, resetApp, downloadAll, perf, flags: {get pixelWorker() { return !pwBroken; }},
+window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, resetApp, downloadAll, perf, makeOutputs, layoutSig, get loadErrors() { return loadErrors; }, flags: {get pixelWorker() { return !pwBroken; }},
   encodeVideo, videoOutSize, play, pause, scrubTo, player: P, get ready() { return ready; },
   encodeGif, autoCropRect, applyAutoCrop, undo: () => $('bUndo').click(), hist, setMode, showOut, toggleDet, addBoxSynced, removeBoxSynced, setBlank, matchDet, wmPick, drawWatermark, sniffKind, filesFromEntries, decodeFile, spansFor, buildDets};
 // v7: offline app. The service worker only caches this folder's own files (see sw.js).
@@ -3134,5 +3396,6 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !wind
 }
 })();
 </script>
+<script src="chat.js"></script>
 </body>
 </html>
