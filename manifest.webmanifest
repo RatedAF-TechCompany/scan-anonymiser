@@ -1,6 +1,6 @@
 {
-  "name": "Just Remove Names",
-  "short_name": "Just Remove Names",
+  "name": "JustRemoveNames",
+  "short_name": "JustRemoveNames",
   "description": "Black out names, IDs and dates on scans before you post them. Runs in your browser, also offline.",
   "id": "./",
   "start_url": "./",

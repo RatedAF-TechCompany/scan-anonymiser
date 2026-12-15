@@ -1,4 +1,4 @@
-/* Just Remove Names v17: the chat.
+/* JustRemoveNames v19: the chat.
    Works like a chat app: tap + (or drop / paste) to add scans, press send. The scans show as a sent message, are anonymised on this device by the
    unchanged v16 engine (window.__scanAnon), then the sent message with the originals is deleted from the page and the clean copies come back as a
    reply with Download all, Email and Copy link. Everything else (sizes, watermark, blank-out toggles, manual boxes, crop, arrows, text, undo, the
@@ -300,7 +300,7 @@ function openEmail(r) {
 function mailtoFor(addr, r, res) {
   const n = r.files.length;
   const subject = n === 1 ? 'Anonymised scan' : 'Anonymised scans';
-  const text = 'Hello,\n\nHere ' + (n === 1 ? 'is the anonymised scan' : 'are the ' + n + ' anonymised scans') + '. Names, IDs and dates were removed with Just Remove Names (justremovenames.com).\n\n' +
+  const text = 'Hello,\n\nHere ' + (n === 1 ? 'is the anonymised scan' : 'are the ' + n + ' anonymised scans') + '. Names, IDs and dates were removed with JustRemoveNames (justremovenames.com).\n\n' +
     'View or download: ' + res.url + '\n\nThe link and the files are deleted automatically after 24 hours.\n';
   return 'mailto:' + addr + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text);
 }
@@ -397,7 +397,7 @@ function clearChat() {
 // ---------- drag and drop, paste, Enter (the chat takes them while the editor is closed) ----------
 const hasFiles = dt => !!dt && [...(dt.types || [])].includes('Files');
 const dropEl = $('cDrop'); let depth = 0;
-const dropShow = on => { if (!on) depth = 0; dropEl.hidden = !on; };
+const dropShow = on => { if (!on) depth = 0; dropEl.hidden = !on; chatEl.classList.toggle('drag', !!on); };
 window.addEventListener('dragenter', e => { if (editorOpen()) return; e.stopPropagation(); if (!hasFiles(e.dataTransfer)) return; e.preventDefault(); depth++; dropShow(true); }, true);
 window.addEventListener('dragover', e => {
   if (editorOpen()) return; e.stopPropagation();
@@ -424,9 +424,16 @@ window.addEventListener('drop', e => {
 }, true);
 ['dragend', 'blur'].forEach(t => window.addEventListener(t, () => dropShow(false)));
 window.addEventListener('paste', e => {
-  if (editorOpen() || isTextField(e.target)) return;
-  const f = [...(e.clipboardData && e.clipboardData.files || [])]; if (!f.length) return;
-  e.stopPropagation(); e.preventDefault(); addToTray(f);
+  if (editorOpen() || isTextField(e.target) || document.querySelector('dialog[open]')) return;
+  const cd = e.clipboardData; if (!cd) return;
+  let f = [...(cd.files || [])];
+  if (!f.length) f = [...(cd.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);   // some browsers only list a copied picture under items
+  if (!f.length) return;
+  e.stopPropagation(); e.preventDefault();
+  let k = 0;   // a pasted screenshot is called "image.png": give each a clear name
+  f = f.map(x => (!x.name || /^image\.\w+$/i.test(x.name)) && /^image\//.test(x.type)
+    ? new File([x], 'pasted-image' + (f.length > 1 ? '-' + (++k) : '') + '.' + (x.type.split('/')[1] || 'png').replace('jpeg', 'jpg'), {type: x.type, lastModified: x.lastModified}) : x);
+  addToTray(f);
 }, true);
 window.addEventListener('keydown', e => {
   if (editorOpen() || isTextField(e.target) || document.querySelector('dialog[open]')) return;
