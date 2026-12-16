@@ -1,4 +1,4 @@
-/* JustRemoveNames v19: the chat.
+/* JustRemoveNames v20: the chat (v20: opt-in "Black out all text" switch, see allText below).
    Works like a chat app: tap + (or drop / paste) to add scans, press send. The scans show as a sent message, are anonymised on this device by the
    unchanged v16 engine (window.__scanAnon), then the sent message with the originals is deleted from the page and the clean copies come back as a
    reply with Download all, Email and Copy link. Everything else (sizes, watermark, blank-out toggles, manual boxes, crop, arrows, text, undo, the
@@ -29,6 +29,36 @@ const freeUrl = u => { if (!u) return; try { URL.revokeObjectURL(u); } catch {} 
 const tray = [];                 // {file, kind, url}
 let chain = Promise.resolve(), busy = 0, shareInflight = 0, latest = null, seq = 0;
 let redact = {clinic: true, sonographer: true};       // the blank-out choices, kept for this visit
+
+// ---------- v20: "Black out all text" (opt-in, remembered in localStorage) ----------
+// The engine's detection list (img.dets) holds every text region it found: the identifiers it covers (on) and the readouts, measurements,
+// labels and annotations it keeps (keep, off), plus text-like marks it could not read. With the switch on, every one of them is switched on
+// and given a little more padding, just before the clean copies are made. The engine and detection files are unchanged.
+const ALLTEXT_KEY = 'jrn-blackout-all-text';
+const allTextEl = $('cAllText');
+let allText = false;
+try { allText = localStorage.getItem(ALLTEXT_KEY) === '1'; } catch {}
+const allTextOn = () => !!(allTextEl ? allTextEl.checked : allText);
+if (allTextEl) {
+  allTextEl.checked = allText;
+  allTextEl.addEventListener('change', () => { allText = allTextEl.checked; try { localStorage.setItem(ALLTEXT_KEY, allText ? '1' : '0'); } catch {} T.events.push('alltext-' + (allText ? 'on' : 'off')); });
+}
+function padAllText(img, d) {
+  const W = img.w, H = img.h, R = d.raw || d;
+  let x0 = Math.min(d.x, R.x) * W, y0 = Math.min(d.y, R.y) * H, x1 = Math.max(d.x + d.w, R.x + R.w) * W, y1 = Math.max(d.y + d.h, R.y + R.h) * H;
+  const lh = Math.max(4, Math.min(R.h * H || Infinity, d.h * H));
+  const px = Math.max(3, 0.35 * lh), py = Math.max(2, 0.25 * lh);   // OCR boxes can cut off the edge of a letter: grow past it
+  x0 = Math.max(0, x0 - px); y0 = Math.max(0, y0 - py); x1 = Math.min(W, x1 + px); y1 = Math.min(H, y1 + py);
+  d.x = x0 / W; d.y = y0 / H; d.w = (x1 - x0) / W; d.h = (y1 - y0) / H;
+}
+function applyAllText(imgs) {
+  for (const img of imgs) for (const d of img.dets || []) {
+    if (d.allText) { d.on = true; continue; }
+    d.wasOn = !!d.on;   // v20: clips use this to tell identifiers from kept labels / speckle misreads
+    d.allText = true; d.on = true; d.user = true;   // user: a later rebuild of the list keeps it on
+    padAllText(img, d);
+  }
+}
 let lastEmail = '';
 const T = window.__jrnTest = {sent: 0, replies: [], mailto: null, events: []};
 
@@ -95,7 +125,7 @@ function toast(msg) { const t = $('cToast'); t.textContent = msg; t.classList.ad
 function send() {
   if (!tray.length) return;
   const items = tray.splice(0); renderTray();
-  const m = {id: ++seq, items, files: items.map(i => i.file)};
+  const m = {id: ++seq, items, files: items.map(i => i.file), allText: allTextOn()};   // v20: the switch as it is when send is pressed
   const row = el('div', 'c-row out'); row.dataset.msg = 'sent';
   const b = el('div', 'c-bub c-out');
   b.appendChild(gridOf(items.map(i => ({kind: i.kind, url: i.url, label: i.file.name}))));
@@ -137,13 +167,14 @@ async function run(m) {
     }
     const errs = errTexts(), imgs = A.state.images.slice();
     let out = null;
+    if (imgs.length && m.allText) { applyAllText(imgs); if (window.JRNAllText) await JRNAllText.sweepAll(imgs); }   // v20
     if (imgs.length) {
       ty.set(imgs.some(i => i.kind === 'VIDEO') ? 'Making the clean copies…' : 'Almost done…');
       out = await A.makeOutputs({set textContent(v) { ty.set(String(v)); }, get textContent() { return ''; }}, 'Making the clean copy');
     }
     await deleteSent(m);
     ty.row.remove();
-    reply(out, imgs, errs);
+    reply(out, imgs, errs, m.allText);
   } catch (e) {
     console.error(e);
     logEl.querySelectorAll('[data-msg="typing"]').forEach(r => r.remove());
@@ -169,9 +200,10 @@ async function deleteSent(m) {
 function summary(r) {
   const n = r.files.length, nv = r.files.filter(f => /^video\//.test(f.type)).length;
   const what = nv === n ? plural(n, 'video') : nv ? plural(n, 'file') : plural(n, 'scan');
+  if (r.allText) return n + ' ' + what + ' cleaned. All text is blacked out, including labels and measurements. Check ' + (n === 1 ? 'it' : 'each one') + ' before you share.';   // v20
   return n + ' ' + what + ' cleaned. Names, IDs and dates are covered; measurements stay. Check ' + (n === 1 ? 'it' : 'each one') + ' before you share.';
 }
-function reply(out, imgs, errs) {
+function reply(out, imgs, errs, allT) {
   const row = el('div', 'c-row in'); row.dataset.msg = 'reply';
   const b = el('div', 'c-bub c-in'); row.appendChild(b);
   if (!out || !out.files.length) {
@@ -180,7 +212,7 @@ function reply(out, imgs, errs) {
     b.appendChild(el('div', 'c-meta', '<span>' + hhmm() + '</span>'));
     logEl.appendChild(row); scrollEnd(true); return;
   }
-  const r = {row, bub: b, files: out.files, sig: out.sig, urls: [], editable: true, link: null, busy: false};
+  const r = {row, bub: b, files: out.files, sig: out.sig, urls: [], editable: true, link: null, busy: false, allText: !!allT};
   r.grid = el('div'); b.appendChild(r.grid);
   r.txt = el('p', 'c-txt'); b.appendChild(r.txt);
   const failed = imgs.map((im, i) => im.ocr === 'failed' ? i + 1 : 0).filter(Boolean);
@@ -364,6 +396,7 @@ async function closeEditor() {
   redact = {...A.state.redact};
   try { if (edOpener && edOpener.isConnected) edOpener.focus({preventScroll: true}); } catch {}
   const r = latest;
+  if (r && r.allText && !busy && A.state.images.length) applyAllText(A.state.images); if (window.JRNAllText) A.state.images.forEach(i => { for (const d of i.dets) if (d.src === 'alltext') d.on = true; });   // v20: edits in the editor never uncover text of an all-text batch
   if (!busy && r && r.editable && A.state.images.length && A.layoutSig() !== r.sig) await regen(r);
 }
 async function regen(r) {

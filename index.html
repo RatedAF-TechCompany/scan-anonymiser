@@ -1121,6 +1121,23 @@ body.v17 #app{min-height:0;background:transparent}
 }
 @media (max-width:360px){.c-hero h1{font-size:1.65rem}.c-logo{display:none}}
 @media (prefers-reduced-motion:reduce){.c-scrawl path,.c-drop{animation:none}}
+
+/* ================= v20: "Black out all text" switch on the homepage (build-notes/v20/alltext20.css, appended by patch_v20_alltext.py) =================
+   Zeb, 16 Dec 2026: an opt-in switch by the composer. On = every piece of text found on the scan is blacked out (e.g. BOY / GIRL labels).
+   Off (default) = v19 behaviour: only identifiers are removed, measurements and labels stay. */
+.c-opt{display:flex;justify-content:center;margin:12px auto 0;padding:0 8px}
+.c-allt{display:inline-flex;align-items:center;gap:10px;min-height:40px;padding:4px 16px 4px 12px;border-radius:999px;cursor:pointer;
+  background:var(--m-card);border:1px solid rgb(10 10 10 / .11);color:var(--m-ink);font:600 .9375rem/1.2 var(--m-font);
+  box-shadow:0 1px 2px rgb(0 0 0 / .03);transition:background .18s,border-color .18s;-webkit-tap-highlight-color:transparent;user-select:none}
+.c-allt:hover{border-color:rgb(10 10 10 / .22)}
+.c-allt input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+.c-sw{position:relative;flex:none;width:40px;height:24px;border-radius:999px;background:#CFCBC2;transition:background .18s}
+.c-sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0 / .25);transition:transform .18s}
+.c-allt input:checked + .c-sw{background:var(--m-green)}
+.c-allt input:checked + .c-sw::after{transform:translateX(16px)}
+.c-allt input:focus-visible + .c-sw{outline:3px solid rgb(1 211 136 / .45);outline-offset:2px}
+.c-allt:has(input:checked){background:var(--m-chip);border-color:var(--m-chip-b)}
+@media (max-width:700px){.c-opt{margin-top:10px}.c-allt{font-size:.875rem;min-height:38px;padding-right:14px}}
 </style>
 </head>
 <body class="v17">
@@ -1193,6 +1210,9 @@ body.v17 #app{min-height:0;background:transparent}
       </div>
       <button type="button" class="c-round c-send" id="cSend" aria-label="Send" title="Send" disabled><svg class="ci" aria-hidden="true"><use href="#i-send"/></svg></button>
     </div>
+    <div class="c-opt"><label class="c-allt" for="cAllText" title="Off: only names, IDs, dates and other identifiers are removed. On: every piece of text on the scan is blacked out, including labels such as BOY / GIRL, measurements and annotations.">
+      <input type="checkbox" id="cAllText" role="switch"><span class="c-sw" aria-hidden="true"></span><span class="c-allt-lbl">Black out all text</span>
+    </label></div>
     <p class="c-priv"><svg class="ci" aria-hidden="true"><use href="#i-lock"/></svg><span>Cleaned on your device. Nothing is uploaded unless you share.</span></p>
   </div>
   <div class="c-drop" id="cDrop" hidden aria-hidden="true"><span class="c-drop-ico"><svg class="ci" aria-hidden="true"><use href="#i-plus"/></svg></span><span class="c-drop-t">Drop to add scans</span><span class="c-drop-s">Images, videos and DICOMs go into the chat bar, ready to send.</span></div>
@@ -3526,6 +3546,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !wind
 }
 })();
 </script>
+<script src="alltext.js"></script>
 <script src="chat.js"></script>
 </body>
 </html>
