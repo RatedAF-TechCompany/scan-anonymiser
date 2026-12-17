@@ -12,7 +12,7 @@
   'use strict';
   const API = (window.JRN_SHARE_API || 'https://share.justremovenames.com').replace(/\/$/, '');
   const TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime'];
-  const MAX_FILES = 20, MAX_FILE = 50 * 1024 * 1024, MAX_SHARE = 100 * 1024 * 1024;
+  const MAX_FILES = 150, MAX_FILE = 50 * 1024 * 1024, MAX_SHARE = 100 * 1024 * 1024;
   const STORE = 'jrn-share-links';
   const made = new WeakMap();   // files array -> link already made for it
   let panel = null, current = null, run = 0;

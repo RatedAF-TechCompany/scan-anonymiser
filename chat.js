@@ -112,7 +112,7 @@ function renderTray() {
   syncSend();
 }
 let driveBusy = false;
-const PLACEHOLDER = 'Add scans or a Drive link…';   // v21
+const PLACEHOLDER = 'Add scans or paste a link…';   // v23
 function typed() { return (pill.value || '').trim(); }
 function syncSend() { sendBtn.disabled = driveBusy || (!tray.length && !typed()); }
 const pick = () => fileIn.click();
@@ -136,7 +136,7 @@ function botSay(text, note) {
 }
 function driveProgress() {
   const row = el('div', 'c-row in'); row.dataset.msg = 'drive-progress';
-  const b = el('div', 'c-bub c-in'); const ty = el('div', 'c-typing', '<span class="c-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="c-tt">Opening Google Drive…</span>');
+  const b = el('div', 'c-bub c-in'); const ty = el('div', 'c-typing', '<span class="c-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="c-tt">Opening link…</span>');
   b.appendChild(ty); row.appendChild(b); logEl.appendChild(row); scrollEnd(true);
   const tt = ty.querySelector('.c-tt');
   return {row, set(t) { if (tt.textContent !== t) { tt.textContent = t; scrollEnd(false); } }};
@@ -148,14 +148,15 @@ async function sendDrive(text) {
   if (!links.length || links.every(l => l.kind === 'bad')) {
     if (tray.length && !D.looksLikeLink(text)) { send(); return; }   // typed a note while scans are waiting: just send the scans
     if (tray.length) { botSay(D.MSG.notdrive); send(); return; }
-    botSay(D ? D.MSG.notdrive : 'Google Drive links are not available.'); return;
+    botSay(D ? D.MSG.notdrive : 'Pasted links are not available right now.'); return;
   }
   driveBusy = true; syncSend(); sendBtn.classList.add('drive-busy');
+  const onlyDrive = links.every(l => l.source === 'drive');
   const pr = driveProgress();
   const prog = {
-    listing() { pr.set('Opening Google Drive…'); },
-    listed(n) { if (n) pr.set('Found ' + n + ' ' + plural(n, 'file') + ' in Google Drive…'); },
-    downloading(done, total) { pr.set('Fetching ' + total + ' ' + plural(total, 'file') + ' from Google Drive…' + (total > 1 ? ' ' + done + ' of ' + total : '')); },
+    listing() { pr.set(onlyDrive ? 'Opening Google Drive…' : 'Opening link…'); },
+    listed(n) { if (n) pr.set(onlyDrive ? 'Found ' + n + ' ' + plural(n, 'file') + ' in Google Drive…' : 'Found ' + n + ' ' + plural(n, 'image') + '…'); },
+    downloading(done, total) { pr.set((onlyDrive ? 'Fetching ' + total + ' ' + plural(total, 'file') + ' from Google Drive…' : 'Fetching ' + total + ' ' + plural(total, 'image') + '…') + (total > 1 ? ' ' + done + ' of ' + total : '')); },
   };
   let res;
   try { res = await D.fetchLinks(links, prog); }
@@ -163,7 +164,7 @@ async function sendDrive(text) {
   pr.row.remove();
   driveBusy = false; sendBtn.classList.remove('drive-busy');
   T.events.push('drive-fetched-' + res.files.length);
-  if (res.failed.length) botSay(res.failed.length + ' ' + plural(res.failed.length, 'file') + " from Google Drive couldn't be downloaded and " + (res.failed.length === 1 ? 'was' : 'were') + ' skipped.');
+  if (res.failed.length) botSay(res.failed.length + ' ' + plural(res.failed.length, onlyDrive ? 'file' : 'image') + (onlyDrive ? ' from Google Drive' : '') + " couldn't be downloaded and " + (res.failed.length === 1 ? 'was' : 'were') + ' skipped.');
   addToTray(res.files);            // exactly like picked or dropped files (scans already waiting in the tray go too)
   const had = tray.length; send();  // and sent the same way, so the "Black out all text" switch applies
   if (!had) syncSend();

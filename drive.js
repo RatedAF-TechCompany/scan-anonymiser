@@ -1,67 +1,84 @@
-/* JustRemoveNames v21: Google Drive links pasted into the composer.
-   A Drive folder link (or a single Drive file link) pasted into the composer is read when send is pressed: the files in it are listed, downloaded
-   straight from Google into this browser as File objects, and handed to the chat exactly like picked or dropped files (window.JRNChat.addFiles).
-   Listing: with JRN_DRIVE.apiKey set, the browser asks the Google Drive API v3 itself (files.list / files.get), so nothing passes through us.
-   Without a key, the list of names comes from the small pass-through on the share service (JRN_DRIVE.listProxy), which keeps and logs nothing.
-   With a key the files are downloaded by the browser directly from Google. Without a key they are streamed through the share service pass-through.
-   Nothing is uploaded. */
+/* JustRemoveNames v23: Google Drive and general web links pasted into the composer.
+   Any http:// or https:// link pasted into the composer is read when send is pressed:
+   - Google Drive folder/file links use /drive/list and /drive/file on the share Worker (or the Drive API if apiKey is set).
+   - Any other web link (direct image URL, scan portal like Window to the Womb, or any webpage containing images) uses /link/list and /link/file
+     on the share Worker pass-through, which fetches the images and streams them straight back to this browser without storing or logging anything.
+   Downloaded files are handed to the chat as File objects exactly like picked or dropped files. */
 (() => {
 'use strict';
 
-// ======================= v21 config: the one place to set the Google API key =======================
+// ======================= v23 config =======================
 const JRN_DRIVE = {
-  // Google API key, restricted to the Google Drive API and to the websites https://justremovenames.com/* and https://www.justremovenames.com/*.
-  // Empty = no key yet: folder listings then use listProxy below.
+  // Optional Google API key. Empty = use the share Worker pass-through.
   apiKey: '',
-  // Pass-through listing on the share Worker (only used while apiKey is empty). '' turns it off.
   listProxy: 'https://share.justremovenames.com/drive/list',
   fileProxy: 'https://share.justremovenames.com/drive/file',
+  linkListProxy: 'https://share.justremovenames.com/link/list',
+  linkFileProxy: 'https://share.justremovenames.com/link/file',
   maxFiles: 150,                 // most scans taken from one link
   maxFileBytes: 1024 * 1024 * 1024,   // a single file bigger than this is skipped
   maxTotalBytes: 2 * 1024 * 1024 * 1024,
-  maxDepth: 3,                   // subfolders inside a linked folder are included, this many levels down
-  parallel: 3,                   // downloads at the same time
+  maxDepth: 3,                   // subfolders inside a linked Drive folder are included, this many levels down
+  parallel: 4,                   // downloads at the same time
 };
 window.JRN_DRIVE = JRN_DRIVE;
-// ==================================================================================================
+// ==========================================================
 
 const ID = '[A-Za-z0-9_-]{10,}';
-const LINK_RE = new RegExp('(?:https?:\\/\\/)?(?:www\\.)?(?:drive|docs)\\.google\\.com\\/[^\\s<>"\']+', 'gi');
+const ANY_LINK_RE = /(?:https?:\/\/|www\.)[^\s<>"'\u2018\u2019\u201c\u201d]+/gi;
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
 
 class DriveError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
 const MSG = {
   private: "I couldn't open that Google Drive link. It may be private or deleted. In Google Drive, set sharing to \"Anyone with the link\", or download the scans and add them with +.",
-  empty: "That Google Drive folder has no scans I can open. I can use images (JPG, PNG, HEIC…), videos (MP4, MOV…) and DICOM files.",
-  notdrive: "That doesn't look like a Google Drive link. Paste a Google Drive folder or file link, or add scans with +.",
-  unsupported: "That Google Drive file isn't a scan I can open. I can use images, videos and DICOM files.",
-  nokey: "Google Drive links aren't switched on yet on this site. Please download the scans and add them with +.",
-  toomany: n => 'That Google Drive folder has more than ' + JRN_DRIVE.maxFiles + ' scans. Please split it into smaller folders, or add up to ' + JRN_DRIVE.maxFiles + ' at a time with +.',
-  network: "I couldn't reach Google Drive. Please check your connection and try again.",
-  toolarge: "Those Google Drive files are too large to open together in the browser. Please send fewer at a time.",
+  empty: "I couldn't find any images on that link. You can download the scans and add them with +.",
+  emptyDrive: "That Google Drive folder has no scans I can open. I can use images (JPG, PNG, HEIC…), videos (MP4, MOV…) and DICOM files.",
+  notdrive: "That doesn't look like a web link. Paste a link to a page, scan portal, or Google Drive folder, or add scans with +.",
+  unsupported: "That file isn't a scan I can open. I can use images, videos and DICOM files.",
+  nokey: "Pasted links aren't switched on yet on this site. Please download the scans and add them with +.",
+  toomany: n => 'That link has more than ' + JRN_DRIVE.maxFiles + ' scans. Please add up to ' + JRN_DRIVE.maxFiles + ' at a time with +.',
+  network: "I couldn't reach that link. Please check the URL and your connection, then try again.",
+  blocked: "That site requires a login or blocked automatic download. Please download the scans and add them with +.",
+  notfound: "I couldn't find anything at that link. Please check that the link is valid and hasn't expired.",
+  archived: "Those scan files are in long-term storage and can't be downloaded automatically. Please request them from your clinic.",
+  toolarge: "Those files are too large to open together in the browser. Please send fewer at a time.",
 };
 
-// ---------- find Drive links in the composer text ----------
-function parseLink(raw) {
-  let u; try { u = new URL(/^https?:/i.test(raw) ? raw : 'https://' + raw); } catch { return null; }
+// ---------- find Drive or general web links in the composer text ----------
+function parseDriveUrl(u) {
   if (!/(^|\.)(drive|docs)\.google\.com$/i.test(u.hostname)) return null;
   const rk = u.searchParams.get('resourcekey') || '';
   let m = u.pathname.match(new RegExp('/folders/(' + ID + ')'));
-  if (m) return {kind: 'folder', id: m[1], rk};
-  if (/folderview/i.test(u.pathname) && u.searchParams.get('id')) return {kind: 'folder', id: u.searchParams.get('id'), rk};
-  m = u.pathname.match(new RegExp('/file/(?:u/\\d+/)?d/(' + ID + ')'));
-  if (m) return {kind: 'file', id: m[1], rk};
+  if (m) return {source: 'drive', kind: 'folder', id: m[1], rk};
+  if (/folderview/i.test(u.pathname) && u.searchParams.get('id')) return {source: 'drive', kind: 'folder', id: u.searchParams.get('id'), rk};
+  m = u.pathname.match(new RegExp('/file/(?:u/\d+/)?d/(' + ID + ')'));
+  if (m) return {source: 'drive', kind: 'file', id: m[1], rk};
   const q = u.searchParams.get('id');
-  if (q && new RegExp('^' + ID + '$').test(q) && /^\/(open|uc|thumbnail|download)/.test(u.pathname)) return {kind: 'unknown', id: q, rk};
-  return {kind: 'bad', id: '', rk};
+  if (q && new RegExp('^' + ID + '$').test(q) && /^\/(open|uc|thumbnail|download)/.test(u.pathname)) return {source: 'drive', kind: 'unknown', id: q, rk};
+  return {source: 'drive', kind: 'bad', id: '', rk};
+}
+function parseAnyLink(raw) {
+  const cleaned = String(raw || '').trim().replace(/[).,;!?]+$/, '');
+  let u;
+  try { u = new URL(/^https?:/i.test(cleaned) ? cleaned : 'https://' + cleaned); } catch { return null; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  if (!u.hostname || !u.hostname.includes('.')) return null;
+  const drv = parseDriveUrl(u);
+  if (drv) return drv;
+  return {source: 'web', kind: 'web', url: u.href};
 }
 function findLinks(text) {
-  const out = [], seen = new Set(); let m; LINK_RE.lastIndex = 0;
-  while ((m = LINK_RE.exec(text))) { const l = parseLink(m[0].replace(/[).,;]+$/, '')); if (l && !seen.has(l.kind + l.id)) { seen.add(l.kind + l.id); out.push(l); } }
+  const out = [], seen = new Set(); let m; ANY_LINK_RE.lastIndex = 0;
+  while ((m = ANY_LINK_RE.exec(text))) {
+    const l = parseAnyLink(m[0]);
+    if (!l) continue;
+    const key = l.source === 'drive' ? ('d:' + l.kind + ':' + l.id) : ('w:' + l.url);
+    if (!seen.has(key)) { seen.add(key); out.push(l); }
+  }
   return out;
 }
-const looksLikeLink = text => /https?:\/\/|www\.|\.com\b|\.google\./i.test(text);
+const looksLikeLink = text => /https?:\/\/|www\.|\.[a-z]{2,}(?:\/|$)/i.test(text);
 
 // ---------- what can be opened ----------
 const EXT_OK = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif|tiff?|mp4|m4v|mov|webm|dcm|dicom|zip)$/i;
@@ -107,7 +124,7 @@ async function apiChildren(id, rk) {
   return out;
 }
 
-// ---------- listing: pass-through on the share service (no key needed) ----------
+// ---------- listing: pass-through on the share service (Google Drive) ----------
 async function proxyList(kind, id, rk) {
   const u = new URL(JRN_DRIVE.listProxy); u.searchParams.set('id', id); if (kind !== 'unknown') u.searchParams.set('kind', kind); if (rk) u.searchParams.set('rk', rk);
   let r;
@@ -117,20 +134,50 @@ async function proxyList(kind, id, rk) {
   if (!j) throw new DriveError('network', MSG.network);
   if (j.error === 'private' || j.error === 'notfound') throw new DriveError('private', MSG.private);
   if (j.error) throw new DriveError('network', MSG.network);
-  return j;   // {kind:'folder', name, files:[{id,name,mimeType,folder}]} or {kind:'file', file:{id,name,mimeType,size}}
+  return j;
+}
+
+// ---------- listing: pass-through on the share service (general web links) ----------
+async function proxyLinkList(pageUrl) {
+  if (!JRN_DRIVE.linkListProxy) throw new DriveError('nokey', MSG.nokey);
+  const u = new URL(JRN_DRIVE.linkListProxy);
+  u.searchParams.set('url', pageUrl);
+  let r;
+  try { r = await fetch(u, {credentials: 'omit', cache: 'no-store'}); } catch { throw new DriveError('network', MSG.network); }
+  let j = null; try { j = await r.json(); } catch {}
+  if (r.status === 404 && (!j || !j.error)) throw new DriveError('nokey', MSG.nokey);
+  if (!j) throw new DriveError('network', MSG.network);
+  if (j.error === 'blocked') throw new DriveError('blocked', MSG.blocked);
+  if (j.error === 'notfound') throw new DriveError('notfound', MSG.notfound);
+  if (j.error === 'archived') throw new DriveError('archived', MSG.archived);
+  if (j.error === 'noimages') throw new DriveError('empty', MSG.empty);
+  if (j.error === 'badurl') throw new DriveError('notdrive', MSG.notdrive);
+  if (j.error) throw new DriveError('network', MSG.network);
+  return j;   // {kind:'page'|'file', title, url, referer, files:[{url,name,mimeType,size?}]}
 }
 
 // ---------- collect the scans a link points to ----------
 async function collect(link, acc, depth, prog) {
+  if (link.source === 'web') {
+    const j = await proxyLinkList(link.url);
+    const ref = j.referer || j.url || link.url;
+    for (const f of j.files || []) {
+      if (acc.files.some(x => x.source === 'web' && x.url === f.url)) continue;
+      acc.files.push({source: 'web', url: f.url, referer: ref, name: f.name, mimeType: f.mimeType || '', size: f.size});
+      if (acc.files.length > JRN_DRIVE.maxFiles) throw new DriveError('toomany', MSG.toomany());
+    }
+    prog.listed(acc.files.length);
+    return;
+  }
   const useApi = !!JRN_DRIVE.apiKey;
   if (link.kind === 'file' || link.kind === 'unknown') {
     let f;
     if (useApi) f = await apiMeta(link.id, link.rk);
     else { const j = await proxyList(link.kind, link.id, link.rk); if (j.kind === 'folder') return collectFolder(link, j, acc, depth, prog, useApi); f = j.file; }
     if (f.mimeType === FOLDER_MIME) return collectFolder({...link, kind: 'folder'}, null, acc, depth, prog, useApi);
-    if (f.mimeType === SHORTCUT_MIME && f.shortcutDetails) return collect({kind: f.shortcutDetails.targetMimeType === FOLDER_MIME ? 'folder' : 'file', id: f.shortcutDetails.targetId, rk: ''}, acc, depth, prog);
-    if (!supported(f)) { if (link.kind === 'file' && !acc.length) throw new DriveError('unsupported', MSG.unsupported); acc.skipped++; return; }
-    acc.files.push({...f, rk: link.rk}); return;
+    if (f.mimeType === SHORTCUT_MIME && f.shortcutDetails) return collect({source: 'drive', kind: f.shortcutDetails.targetMimeType === FOLDER_MIME ? 'folder' : 'file', id: f.shortcutDetails.targetId, rk: ''}, acc, depth, prog);
+    if (!supported(f)) { if (link.kind === 'file' && !acc.files.length) throw new DriveError('unsupported', MSG.unsupported); acc.skipped++; return; }
+    acc.files.push({source: 'drive', ...f, rk: link.rk}); return;
   }
   return collectFolder(link, null, acc, depth, prog, useApi);
 }
@@ -140,25 +187,25 @@ async function collectFolder(link, pre, acc, depth, prog, useApi) {
   else if (useApi) kids = await apiChildren(link.id, link.rk);
   else kids = (await proxyList('folder', link.id, link.rk)).files;
   for (const k of kids || []) {
-    if (k.mimeType === FOLDER_MIME || k.folder) { if (depth < JRN_DRIVE.maxDepth) await collectFolder({kind: 'folder', id: k.id, rk: ''}, null, acc, depth + 1, prog, useApi); continue; }
+    if (k.mimeType === FOLDER_MIME || k.folder) { if (depth < JRN_DRIVE.maxDepth) await collectFolder({source: 'drive', kind: 'folder', id: k.id, rk: ''}, null, acc, depth + 1, prog, useApi); continue; }
     if (k.mimeType === SHORTCUT_MIME && k.shortcutDetails && k.shortcutDetails.targetMimeType !== FOLDER_MIME) { k.id = k.shortcutDetails.targetId; k.mimeType = k.shortcutDetails.targetMimeType; }
     if (!supported(k)) { acc.skipped++; continue; }
-    if (acc.files.some(x => x.id === k.id)) continue;
-    acc.files.push(k);
+    if (acc.files.some(x => x.id && x.id === k.id)) continue;
+    acc.files.push({source: 'drive', ...k});
     if (acc.files.length > JRN_DRIVE.maxFiles) throw new DriveError('toomany', MSG.toomany());
   }
   prog.listed(acc.files.length);
 }
 
-// ---------- download one file straight from Google ----------
-const DL = 'https://drive.usercontent.google.com/download';
-function sniff(b) {   // type from the first bytes, for files Drive labels as generic binary
+// ---------- download one file ----------
+function sniff(b) {   // type from the first bytes, for files labelled as generic binary
   const s = (i, n) => String.fromCharCode(...b.subarray(i, i + n));
   if (b[0] === 0xFF && b[1] === 0xD8) return ['image/jpeg', 'jpg'];
   if (b[0] === 0x89 && s(1, 3) === 'PNG') return ['image/png', 'png'];
   if (s(0, 4) === 'RIFF' && s(8, 4) === 'WEBP') return ['image/webp', 'webp'];
   if (s(0, 3) === 'GIF') return ['image/gif', 'gif'];
-  if (s(4, 4) === 'ftyp') return /qt/.test(s(8, 4)) ? ['video/quicktime', 'mov'] : ['video/mp4', 'mp4'];
+  if (b[0] === 0x42 && b[1] === 0x4D) return ['image/bmp', 'bmp'];
+  if (s(4, 4) === 'ftyp') return /avif/.test(s(8, 4)) ? ['image/avif', 'avif'] : (/qt/.test(s(8, 4)) ? ['video/quicktime', 'mov'] : ['video/mp4', 'mp4']);
   if (s(0, 4) === '\x1aE\xdf\xa3') return ['video/webm', 'webm'];
   if (s(128, 4) === 'DICM') return ['application/dicom', 'dcm'];
   if (s(0, 2) === 'PK') return ['application/zip', 'zip'];
@@ -167,7 +214,12 @@ function sniff(b) {   // type from the first bytes, for files Drive labels as ge
 }
 async function download(f, onBytes) {
   let u;
-  if (JRN_DRIVE.apiKey) {   // Drive API v3 media download, straight from Google to this browser
+  if (f.source === 'web') {
+    if (!JRN_DRIVE.linkFileProxy) throw new DriveError('nokey', MSG.nokey);
+    u = new URL(JRN_DRIVE.linkFileProxy);
+    u.searchParams.set('url', f.url);
+    if (f.referer) u.searchParams.set('ref', f.referer);
+  } else if (JRN_DRIVE.apiKey) {   // Drive API v3 media download, straight from Google to this browser
     u = new URL(API + '/' + encodeURIComponent(f.id)); u.searchParams.set('alt', 'media'); u.searchParams.set('supportsAllDrives', 'true'); u.searchParams.set('key', JRN_DRIVE.apiKey);
     if (f.rk) u.searchParams.set('resourceKey', f.id + '/' + f.rk);
   } else {                 // no key: the pass-through on the share service streams the public file back (stores and logs nothing)
@@ -176,16 +228,14 @@ async function download(f, onBytes) {
   }
   let r;
   try { r = await fetch(u, {credentials: 'omit'}); } catch { throw new DriveError('network', MSG.network); }
-  if (r.status === 403 || r.status === 404 || r.status === 401) throw new DriveError('private', MSG.private);
+  if (r.status === 403 || r.status === 404 || r.status === 401) throw new DriveError(f.source === 'web' ? 'blocked' : 'private', f.source === 'web' ? MSG.blocked : MSG.private);
   if (!r.ok) throw new DriveError('network', MSG.network);
   const ct = (r.headers.get('Content-Type') || '').toLowerCase();
   const blob = await r.blob(); onBytes && onBytes(blob.size);
   if (/text\/html/.test(ct) || /text\/html/.test(blob.type)) {   // a sign-in or warning page instead of the file
-    const t = await blob.text();
-    if (/accounts\.google\.com|ServiceLogin|Sign in/i.test(t)) throw new DriveError('private', MSG.private);
-    throw new DriveError('private', MSG.private);
+    throw new DriveError(f.source === 'web' ? 'blocked' : 'private', f.source === 'web' ? MSG.blocked : MSG.private);
   }
-  let name = f.name || 'drive-scan', type = (f.mimeType || blob.type || '').toLowerCase();
+  let name = f.name || 'scan', type = (f.mimeType || blob.type || '').toLowerCase();
   const head = new Uint8Array(await blob.slice(0, 140).arrayBuffer()), sn = sniff(head);
   if (sn && (!/^(image|video)\//.test(type) || type === 'application/octet-stream')) type = sn[0];
   if (sn && sn[1] === 'dcm' && !isDicomName(name)) type = 'application/dicom';
@@ -198,9 +248,10 @@ async function download(f, onBytes) {
 // ---------- main: links -> File objects ----------
 async function fetchLinks(links, prog) {
   const acc = {files: [], skipped: 0};
+  const onlyDrive = links.every(l => l.source === 'drive');
   prog.listing();
   for (const l of links) { if (l.kind === 'bad') throw new DriveError('notdrive', MSG.notdrive); await collect(l, acc, 0, prog); }
-  if (!acc.files.length) throw new DriveError('empty', MSG.empty);
+  if (!acc.files.length) throw new DriveError('empty', onlyDrive ? MSG.emptyDrive : MSG.empty);
   const known = acc.files.reduce((s, f) => s + (+f.size || 0), 0);
   if (known > JRN_DRIVE.maxTotalBytes) throw new DriveError('toolarge', MSG.toolarge);
   const files = new Array(acc.files.length), failed = []; let next = 0, done = 0;
@@ -218,7 +269,10 @@ async function fetchLinks(links, prog) {
   }
   await Promise.all(Array.from({length: Math.min(JRN_DRIVE.parallel, acc.files.length)}, worker));
   const ok = files.filter(Boolean);
-  if (!ok.length) throw new DriveError(failed.some(x => x.why === 'private') ? 'private' : 'network', failed.some(x => x.why === 'private') ? MSG.private : MSG.network);
+  if (!ok.length) {
+    const why = failed.some(x => x.why === 'private') ? 'private' : (failed.some(x => x.why === 'blocked') ? 'blocked' : 'network');
+    throw new DriveError(why, MSG[why] || MSG.network);
+  }
   return {files: ok, failed, skipped: acc.skipped, listed: acc.files.length};
 }
 
