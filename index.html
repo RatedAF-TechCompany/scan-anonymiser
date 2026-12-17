@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <!-- Privacy lock: the page may only talk to its own folder. No third-party hosts, no uploads, no analytics. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://share.justremovenames.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://share.justremovenames.com https://www.googleapis.com https://drive.usercontent.google.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="theme-color" content="#FAF5EA">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="vendor/fonts/NunitoSans-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -1138,6 +1138,13 @@ body.v17 #app{min-height:0;background:transparent}
 .c-allt input:focus-visible + .c-sw{outline:3px solid rgb(1 211 136 / .45);outline-offset:2px}
 .c-allt:has(input:checked){background:var(--m-chip);border-color:var(--m-chip-b)}
 @media (max-width:700px){.c-opt{margin-top:10px}.c-allt{font-size:.875rem;min-height:38px;padding-right:14px}}
+
+/* ================= v21: the composer takes pasted Google Drive links (build-notes/v21) ================= */
+input.c-pill,input.c-pill:focus{appearance:none;-webkit-appearance:none;cursor:text;border:0;background:transparent;padding:0;box-shadow:none;color:var(--m-ink);outline:none;box-shadow:none;text-overflow:ellipsis}
+input.c-pill::placeholder{color:var(--m-soft);opacity:1;font-weight:400}
+input.c-pill.ready::placeholder{color:var(--m-ink);font-weight:600}
+input.c-pill:focus-visible{outline:none}
+.c-send.drive-busy{opacity:.6}
 </style>
 </head>
 <body class="v17">
@@ -1204,7 +1211,7 @@ body.v17 #app{min-height:0;background:transparent}
       <button type="button" class="c-round c-plus" id="cAttach" aria-label="Add scans" title="Add scans"><svg class="ci" aria-hidden="true"><use href="#i-plus"/></svg></button>
       <div class="c-comp">
         <div class="c-tray" id="cTray" hidden><div class="c-tray-in" id="cTrayIn" role="list" aria-label="Scans ready to send"></div></div>
-        <button type="button" class="c-pill" id="cPill"><span id="cPillTxt">Add scans to anonymise…</span></button>
+        <input type="text" class="c-pill" id="cPill" placeholder="Add scans or a Drive link…" aria-label="Add scans or paste a Google Drive link" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">
         <span class="c-chip"><svg class="ci" aria-hidden="true"><use href="#i-file"/></svg>Images, video &amp; DICOM</span>
         <input id="cFile" type="file" multiple accept="image/*,video/*,.mp4,.m4v,.mov,.webm,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
       </div>
@@ -1213,7 +1220,7 @@ body.v17 #app{min-height:0;background:transparent}
     <div class="c-opt"><label class="c-allt" for="cAllText" title="Off: only names, IDs, dates and other identifiers are removed. On: every piece of text on the scan is blacked out, including labels such as BOY / GIRL, measurements and annotations.">
       <input type="checkbox" id="cAllText" role="switch"><span class="c-sw" aria-hidden="true"></span><span class="c-allt-lbl">Black out all text</span>
     </label></div>
-    <p class="c-priv"><svg class="ci" aria-hidden="true"><use href="#i-lock"/></svg><span>Cleaned on your device. Nothing is uploaded unless you share.</span></p>
+    <p class="c-priv"><svg class="ci" aria-hidden="true"><use href="#i-lock"/></svg><span>Cleaned on your device. Pasted links are fetched through our server and never stored.</span></p>
   </div>
   <div class="c-drop" id="cDrop" hidden aria-hidden="true"><span class="c-drop-ico"><svg class="ci" aria-hidden="true"><use href="#i-plus"/></svg></span><span class="c-drop-t">Drop to add scans</span><span class="c-drop-s">Images, videos and DICOMs go into the chat bar, ready to send.</span></div>
   <div class="c-toast" id="cToast" role="status" aria-live="polite"></div>
@@ -3547,6 +3554,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !wind
 })();
 </script>
 <script src="alltext.js"></script>
+<script src="drive.js"></script>
 <script src="chat.js"></script>
 </body>
 </html>

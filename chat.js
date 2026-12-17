@@ -1,4 +1,4 @@
-/* JustRemoveNames v20: the chat (v20: opt-in "Black out all text" switch, see allText below).
+/* JustRemoveNames v21: the chat (v21: Google Drive links pasted into the composer, see drive.js; v20: opt-in "Black out all text" switch, see allText below).
    Works like a chat app: tap + (or drop / paste) to add scans, press send. The scans show as a sent message, are anonymised on this device by the
    unchanged v16 engine (window.__scanAnon), then the sent message with the originals is deleted from the page and the clean copies come back as a
    reply with Download all, Email and Copy link. Everything else (sizes, watermark, blank-out toggles, manual boxes, crop, arrows, text, undo, the
@@ -83,7 +83,7 @@ function gridOf(list, cls) {   // list: [{kind, url, label}]
 }
 
 // ---------- the tray above the composer ----------
-const trayEl = $('cTray'), trayIn = $('cTrayIn'), sendBtn = $('cSend'), pill = $('cPill'), pillTxt = $('cPillTxt'), fileIn = $('cFile');
+const trayEl = $('cTray'), trayIn = $('cTrayIn'), sendBtn = $('cSend'), pill = $('cPill'), fileIn = $('cFile');   // v21: the pill is a text field for Google Drive links
 try { if (matchMedia('(pointer:fine)').matches) fileIn.removeAttribute('accept'); } catch {}   // computers: show every file (scanner exports often have no extension)
 function addToTray(files) {
   const arr = [...(files || [])].filter(f => f && typeof f.size === 'number');
@@ -108,13 +108,19 @@ function renderTray() {
   const n = tray.length;
   trayEl.hidden = !n; sendBtn.disabled = !n;
   pill.classList.toggle('ready', !!n);
-  pillTxt.textContent = n ? n + ' ' + plural(n, 'scan') + ' ready · press send' : 'Add scans to anonymise…';
-  pill.setAttribute('aria-label', n ? n + ' ' + plural(n, 'scan') + ' ready. Add more' : 'Add scans to anonymise…');
+  pill.placeholder = n ? n + ' ' + plural(n, 'scan') + ' ready · press send' : PLACEHOLDER;   // v21
+  syncSend();
 }
+let driveBusy = false;
+const PLACEHOLDER = 'Add scans or a Drive link…';   // v21
+function typed() { return (pill.value || '').trim(); }
+function syncSend() { sendBtn.disabled = driveBusy || (!tray.length && !typed()); }
 const pick = () => fileIn.click();
-$('cAttach').onclick = pick; pill.onclick = pick;
+$('cAttach').onclick = pick;   // v21: tapping the field types or pastes; + picks files
 fileIn.onchange = () => { addToTray(fileIn.files); fileIn.value = ''; };
 sendBtn.onclick = () => send();
+pill.addEventListener('input', syncSend);
+pill.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!sendBtn.disabled) send(); } });
 
 // ---------- the chat log ----------
 function scrollEnd(smooth) { requestAnimationFrame(() => body.scrollTo({top: body.scrollHeight, behavior: smooth && !reduced.matches ? 'smooth' : 'auto'})); }
@@ -122,7 +128,50 @@ function sys(html) { const s = el('p', 'c-sys', html); logEl.appendChild(s); ret
 let toastT = 0;
 function toast(msg) { const t = $('cToast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
+// ---------- v21: Google Drive links pasted into the composer ----------
+function botSay(text, note) {
+  const row = el('div', 'c-row in'); row.dataset.msg = 'drive';
+  const b = el('div', 'c-bub c-in'); b.appendChild(el('p', 'c-txt', esc(text))); if (note) b.appendChild(el('p', 'c-note', esc(note)));
+  b.appendChild(el('div', 'c-meta', '<span>' + hhmm() + '</span>')); row.appendChild(b); logEl.appendChild(row); scrollEnd(true); return row;
+}
+function driveProgress() {
+  const row = el('div', 'c-row in'); row.dataset.msg = 'drive-progress';
+  const b = el('div', 'c-bub c-in'); const ty = el('div', 'c-typing', '<span class="c-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="c-tt">Opening Google Drive…</span>');
+  b.appendChild(ty); row.appendChild(b); logEl.appendChild(row); scrollEnd(true);
+  const tt = ty.querySelector('.c-tt');
+  return {row, set(t) { if (tt.textContent !== t) { tt.textContent = t; scrollEnd(false); } }};
+}
+async function sendDrive(text) {
+  const D = window.JRNDrive;
+  const links = D ? D.findLinks(text) : [];
+  pill.value = ''; syncSend();
+  if (!links.length || links.every(l => l.kind === 'bad')) {
+    if (tray.length && !D.looksLikeLink(text)) { send(); return; }   // typed a note while scans are waiting: just send the scans
+    if (tray.length) { botSay(D.MSG.notdrive); send(); return; }
+    botSay(D ? D.MSG.notdrive : 'Google Drive links are not available.'); return;
+  }
+  driveBusy = true; syncSend(); sendBtn.classList.add('drive-busy');
+  const pr = driveProgress();
+  const prog = {
+    listing() { pr.set('Opening Google Drive…'); },
+    listed(n) { if (n) pr.set('Found ' + n + ' ' + plural(n, 'file') + ' in Google Drive…'); },
+    downloading(done, total) { pr.set('Fetching ' + total + ' ' + plural(total, 'file') + ' from Google Drive…' + (total > 1 ? ' ' + done + ' of ' + total : '')); },
+  };
+  let res;
+  try { res = await D.fetchLinks(links, prog); }
+  catch (e) { pr.row.remove(); botSay(e && e.code ? e.message : (D.MSG.network)); driveBusy = false; sendBtn.classList.remove('drive-busy'); syncSend(); T.events.push('drive-' + (e && e.code || 'error')); return; }
+  pr.row.remove();
+  driveBusy = false; sendBtn.classList.remove('drive-busy');
+  T.events.push('drive-fetched-' + res.files.length);
+  if (res.failed.length) botSay(res.failed.length + ' ' + plural(res.failed.length, 'file') + " from Google Drive couldn't be downloaded and " + (res.failed.length === 1 ? 'was' : 'were') + ' skipped.');
+  addToTray(res.files);            // exactly like picked or dropped files (scans already waiting in the tray go too)
+  const had = tray.length; send();  // and sent the same way, so the "Black out all text" switch applies
+  if (!had) syncSend();
+}
+
 function send() {
+  if (driveBusy) return;
+  if (typed()) return sendDrive(typed());   // v21: a Google Drive link in the field
   if (!tray.length) return;
   const items = tray.splice(0); renderTray();
   const m = {id: ++seq, items, files: items.map(i => i.file), allText: allTextOn()};   // v20: the switch as it is when send is pressed
@@ -457,7 +506,7 @@ window.addEventListener('drop', e => {
 }, true);
 ['dragend', 'blur'].forEach(t => window.addEventListener(t, () => dropShow(false)));
 window.addEventListener('paste', e => {
-  if (editorOpen() || isTextField(e.target) || document.querySelector('dialog[open]')) return;
+  if (editorOpen() || (isTextField(e.target) && e.target !== pill) || document.querySelector('dialog[open]')) return;   // v21: the composer field accepts pasted scans too
   const cd = e.clipboardData; if (!cd) return;
   let f = [...(cd.files || [])];
   if (!f.length) f = [...(cd.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);   // some browsers only list a copied picture under items
@@ -477,5 +526,5 @@ window.addEventListener('keydown', e => {
 // the editor shows the settings only until the engine has images (it adds / removes body.has-images itself)
 new MutationObserver(() => ED.classList.toggle('ed-noimg', !document.body.classList.contains('has-images'))).observe(document.body, {attributes: true, attributeFilter: ['class']});
 renderTray();
-window.JRNChat = {addToTray, send, tray, openEditor, closeEditor, makeZip, clearChat, get latest() { return latest; }, get busy() { return busy; }};
+window.JRNChat = {addToTray, send, sendDrive, tray, openEditor, closeEditor, makeZip, clearChat, get latest() { return latest; }, get busy() { return busy; }};
 })();
