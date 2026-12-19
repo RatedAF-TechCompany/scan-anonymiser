@@ -1146,7 +1146,7 @@ input.c-pill.ready::placeholder{color:var(--m-ink);font-weight:600}
 input.c-pill:focus-visible{outline:none}
 .c-send.drive-busy{opacity:.6}
 
-/* footer-credit: handwritten "by Zebrilla Najib, Weston-super-Mare, England" at the bottom of the home screen (staged, not deployed) */
+/* footer-credit: handwritten "by Zebrilla Najib, Weston-super-Mare, England" at the bottom of the home screen */
 .jrn-credit{position:absolute;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));z-index:2;display:flex;align-items:center;justify-content:center;gap:.4em;
   margin:0;padding:0 12px;pointer-events:none;white-space:nowrap;text-align:center;
   font-family:var(--m-font);font-size:.8125rem;line-height:1;font-weight:400;color:var(--m-mut,#65635F)}
@@ -1228,7 +1228,7 @@ input.c-pill:focus-visible{outline:none}
       <button type="button" class="c-round c-send" id="cSend" aria-label="Send" title="Send" disabled><svg class="ci" aria-hidden="true"><use href="#i-send"/></svg></button>
     </div>
     <div class="c-opt"><label class="c-allt" for="cAllText" title="Off: only names, IDs, dates and other identifiers are removed. On: every piece of text on the scan is blacked out, including labels such as BOY / GIRL, measurements and annotations.">
-      <input type="checkbox" id="cAllText" role="switch"><span class="c-sw" aria-hidden="true"></span><span class="c-allt-lbl">Black out all text</span>
+      <input type="checkbox" id="cAllText" role="switch" autocomplete="off"><span class="c-sw" aria-hidden="true"></span><span class="c-allt-lbl">Black out all text</span>
     </label></div>
     <p class="c-priv"><svg class="ci" aria-hidden="true"><use href="#i-lock"/></svg><span>Cleaned on your device. Pasted links are fetched through our server and never stored.</span></p>
   </div>
@@ -1882,8 +1882,10 @@ async function prepForOcr(img, mode, T) {
 }
 async function toJpeg(canvas) {
   // Re-encoding from canvas pixels: no EXIF/XMP/ICC/DICOM data survives.
-  try { const bm = await createImageBitmap(canvas); return (await callPixel({op: 'encode', bitmap: bm, quality: 0.92}, [bm])).blob; }
-  catch (e) { return new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('Could not encode JPEG')), 'image/jpeg', 0.92)); }
+  // v24: automatic ~50% compression (quality 0.68) keeps measurements and labels crisp while halving file size.
+  const q = 0.68;
+  try { const bm = await createImageBitmap(canvas); return (await callPixel({op: 'encode', bitmap: bm, quality: q}, [bm])).blob; }
+  catch (e) { return new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('Could not encode JPEG')), 'image/jpeg', q)); }
 }
 function inCone(img, r) {
   const C = img._cone; if (!C) return false;

@@ -30,18 +30,19 @@ const tray = [];                 // {file, kind, url}
 let chain = Promise.resolve(), busy = 0, shareInflight = 0, latest = null, seq = 0;
 let redact = {clinic: true, sonographer: true};       // the blank-out choices, kept for this visit
 
-// ---------- v20: "Black out all text" (opt-in, remembered in localStorage) ----------
+// ---------- v24: "Black out all text" (opt-in, always OFF by default on every page load) ----------
 // The engine's detection list (img.dets) holds every text region it found: the identifiers it covers (on) and the readouts, measurements,
 // labels and annotations it keeps (keep, off), plus text-like marks it could not read. With the switch on, every one of them is switched on
 // and given a little more padding, just before the clean copies are made. The engine and detection files are unchanged.
 const ALLTEXT_KEY = 'jrn-blackout-all-text';
+try { localStorage.removeItem(ALLTEXT_KEY); } catch {}
 const allTextEl = $('cAllText');
 let allText = false;
-try { allText = localStorage.getItem(ALLTEXT_KEY) === '1'; } catch {}
 const allTextOn = () => !!(allTextEl ? allTextEl.checked : allText);
 if (allTextEl) {
-  allTextEl.checked = allText;
-  allTextEl.addEventListener('change', () => { allText = allTextEl.checked; try { localStorage.setItem(ALLTEXT_KEY, allText ? '1' : '0'); } catch {} T.events.push('alltext-' + (allText ? 'on' : 'off')); });
+  allTextEl.checked = false;
+  allTextEl.addEventListener('change', () => { allText = allTextEl.checked; T.events.push('alltext-' + (allText ? 'on' : 'off')); });
+  window.addEventListener('pageshow', () => { if (!allText) allTextEl.checked = false; });
 }
 function padAllText(img, d) {
   const W = img.w, H = img.h, R = d.raw || d;

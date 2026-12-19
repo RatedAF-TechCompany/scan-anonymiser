@@ -12,7 +12,7 @@
   'use strict';
   const API = (window.JRN_SHARE_API || 'https://share.justremovenames.com').replace(/\/$/, '');
   const TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime'];
-  const MAX_FILES = 150, MAX_FILE = 50 * 1024 * 1024, MAX_SHARE = 100 * 1024 * 1024;
+  const MAX_FILES = 100, MAX_FILE = 50 * 1024 * 1024, MAX_SHARE = 100 * 1024 * 1024;
   const STORE = 'jrn-share-links';
   const made = new WeakMap();   // files array -> link already made for it
   let panel = null, current = null, run = 0;
@@ -131,10 +131,10 @@
     const files = Array.from(input || []).filter(f => f && typeof f.size === 'number' && TYPES.includes(String(f.type).toLowerCase()));
     if (!files.length) { if (arm) arm.cancel(); return null; }
     const my = ++run;
-    if (files.length > MAX_FILES) { showError(`Share links hold up to ${MAX_FILES} files. Download them instead, or share fewer at a time.`); return null; }
+    if (files.length > MAX_FILES) { if (arm) arm.cancel(); showError(`Share links hold up to ${MAX_FILES} files. Download them instead, or share fewer at a time.`); return null; }
     const big = files.find(f => f.size > MAX_FILE), total = files.reduce((a, f) => a + f.size, 0);
-    if (big) { showError(`${big.name || 'A file'} is ${mb(big.size)}. Share links take files up to ${MAX_FILE / 1048576} MB each.`); return null; }
-    if (total > MAX_SHARE) { showError(`These files add up to ${mb(total)}. A share link holds up to ${MAX_SHARE / 1048576} MB.`); return null; }
+    if (big) { if (arm) arm.cancel(); showError(`${big.name || 'A file'} is ${mb(big.size)}. Share links take files up to ${MAX_FILE / 1048576} MB each.`); return null; }
+    if (total > MAX_SHARE) { if (arm) arm.cancel(); showError(`These files add up to ${mb(total)}. A share link holds up to ${MAX_SHARE / 1048576} MB.`); return null; }
     const retry = () => { const a2 = armCopy(); return share(input, a2); };   // key the cache by the caller's array, so a later tap shows this link instead of uploading again
     try {
       showProgress(0, `Uploading ${files.length === 1 ? '1 anonymised file' : files.length + ' anonymised files'} (${mb(total)})`);
