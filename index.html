@@ -1851,7 +1851,8 @@ function rleDecode(frame, n, spp, bps, signed) {
 }
 
 // ---------- 10. pixel worker (heavy image maths and JPEG encoding off the main thread) ----------
-let pw = null, pwBroken = typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined', pwSeq = 0; const pwWait = new Map();
+function releaseCanvas(c) { if (!c) return; try { c.width = 0; c.height = 0; } catch {} }
+let pw = null, pwBroken = isIOS || typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined', pwSeq = 0; const pwWait = new Map();
 function pixelWorker() {
   if (pwBroken) return null;
   if (pw) return pw;
@@ -1876,22 +1877,25 @@ async function analyseImage(img, opts) {
     const bm = await createImageBitmap(img.canvas);
     return await callPixel({op: 'analyse', bitmap: bm, w, h, S, opts}, [bm]);
   } catch (e) {                                                   // fallback: same maths on the main thread
-    const {x} = scaledCanvas(img.canvas, w, h);
-    return PixelCore.analyse(x.getImageData(0, 0, w, h).data, w, h, S, opts);
+    const {c, x} = scaledCanvas(img.canvas, w, h);
+    try { return PixelCore.analyse(x.getImageData(0, 0, w, h).data, w, h, S, opts); }
+    finally { releaseCanvas(c); }
   }
 }
-async function prepForOcr(img, mode, T) {
-  const scale = img.vid ? Math.min(3, Math.max(2, 3200 / Math.max(img.w, img.h))) : Math.min(3, Math.max(1, 2600 / Math.max(img.w, img.h)));   // v6.1: video text is small: 2-3x
+async function prepForOcr(img, mode, T, forceMain) {
+  const maxSide = img.vid ? (isIOS ? 2400 : 3200) : (isIOS ? 2000 : 2600);
+  const scale = img.vid ? Math.min(3, Math.max(2, maxSide / Math.max(img.w, img.h))) : Math.min(3, Math.max(1, maxSide / Math.max(img.w, img.h)));   // v6.1: video text is small: 2-3x
   const W = Math.round(img.w * scale), H = Math.round(img.h * scale);
-  try {
-    const bm = await createImageBitmap(img.canvas);
-    const r = await callPixel({op: 'prep', bitmap: bm, w: W, h: H, mode, T}, [bm]);
-    return {src: r.blob, scale};
-  } catch (e) {
-    const {c, x} = scaledCanvas(img.canvas, W, H, true), id = x.getImageData(0, 0, W, H);
-    PixelCore.thresholdForOcr(id.data, mode, T, W, H); x.putImageData(id, 0, 0);
-    return {src: c, scale};
+  if (!forceMain && !pwBroken) {
+    try {
+      const bm = await createImageBitmap(img.canvas);
+      const r = await callPixel({op: 'prep', bitmap: bm, w: W, h: H, mode, T}, [bm]);
+      return {src: r.blob, scale, tempCanvas: null};
+    } catch (e) {}
   }
+  const {c, x} = scaledCanvas(img.canvas, W, H, true), id = x.getImageData(0, 0, W, H);
+  PixelCore.thresholdForOcr(id.data, mode, T, W, H); x.putImageData(id, 0, 0);
+  return {src: c, scale, tempCanvas: c};
 }
 async function toJpeg(canvas) {
   // Re-encoding from canvas pixels: no EXIF/XMP/ICC/DICOM data survives.
@@ -1958,6 +1962,10 @@ function revealPanels() {
 
 // ---------- text finding ----------
 let workerP = null, ocrCtx = null;
+function resetWorker() {
+  const p = workerP; workerP = null;
+  if (p) p.then(w => { try { w && w.terminate && w.terminate(); } catch {} }).catch(() => {});
+}
 function getWorker() {
   return workerP ||= (async () => {
     const w = await Tesseract.createWorker('eng', 1, {
@@ -2000,13 +2008,21 @@ function ocrPasses(img) {
 // v15: a coloured or mid-tone picture (a GE report screen, a phone photo of a monitor) rather than a dark ultrasound frame
 function screenLike(img) {
   if (img._screen != null) return img._screen;
+  let tmpC = null;
   try {
     const S = Math.min(1, 160 / Math.max(img.w, img.h)), w = Math.max(1, Math.round(img.w * S)), h = Math.max(1, Math.round(img.h * S));
-    const {x} = scaledCanvas(img.canvas, w, h, true), d = x.getImageData(0, 0, w, h).data; let col = 0, mid = 0; const n = w * h;
-    for (let i = 0; i < d.length; i += 4) { const mx = Math.max(d[i], d[i+1], d[i+2]), mn = Math.min(d[i], d[i+1], d[i+2]), l = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
-      if (mx - mn > 60 && mx > 80) col++; else if (l > 90 && l < 235) mid++; }
-    img._screen = col / n > 0.10 || mid / n > 0.35;
+    const sc = scaledCanvas(img.canvas, w, h, true); tmpC = sc.c;
+    const d = sc.x.getImageData(0, 0, w, h).data; let col = 0, mid = 0, dark = 0, topSum = 0, topN = 0; const n = w * h, topH = Math.max(1, Math.round(h * 0.08));
+    for (let y = 0; y < h; y++) for (let x0 = 0; x0 < w; x0++) {
+      const i = (y * w + x0) * 4, mx = Math.max(d[i], d[i+1], d[i+2]), mn = Math.min(d[i], d[i+1], d[i+2]), l = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
+      if (y < topH) { topSum += l; topN++; }
+      if (l < 25) dark++;
+      if (mx - mn > 60 && mx > 80) col++; else if (l > 90 && l < 235) mid++;
+    }
+    const darkUsFrame = topN > 0 && (topSum / topN) < 55 && (dark / n) > 0.15 && (col / n) <= 0.10;
+    img._screen = darkUsFrame ? false : (col / n > 0.10 || mid / n > 0.35);
   } catch (e) { img._screen = false; }
+  finally { releaseCanvas(tmpC); }
   return img._screen;
 }
 function dedupeWords(list) {
@@ -2017,12 +2033,25 @@ function dedupeWords(list) {
 // OCR one picture t = {canvas, w, h, _cone}. Confident words go to the classifier; low-confidence reads are kept aside as "weak"
 // and only used when they complete a clear name, date, ID or clinic pattern.
 async function readWords(t, passes, onPass, prog) {
-  const sens = settings.ocr.sens, minConf = t.safe ? 25 : sens === 'high' ? 20 : 40, w = await getWorker(), words = [], weak = [];
+  const sens = settings.ocr.sens, minConf = t.safe ? 25 : sens === 'high' ? 20 : 40, words = [], weak = [];
+  let w = await getWorker();
   for (let k = 0; k < passes.length; k++) {
     const [mode, T] = passes[k];
     ocrCtx = prog ? {...prog, k, n: passes.length} : null;
-    const {src, scale} = await prepForOcr(t, mode, T);
-    const {data} = await w.recognize(src);
+    let prep = await prepForOcr(t, mode, T, false), data;
+    try {
+      ({data} = await w.recognize(prep.src));
+    } catch (recErr) {
+      releaseCanvas(prep.tempCanvas);
+      resetWorker();
+      w = await getWorker();
+      prep = await prepForOcr(t, mode, T, true);
+      try { ({data} = await w.recognize(prep.src)); }
+      finally { releaseCanvas(prep.tempCanvas); }
+    } finally {
+      releaseCanvas(prep.tempCanvas);
+    }
+    const scale = prep.scale;
     for (const wd of data.words || []) {
       const tx = (wd.text || '').trim(), alnum = (tx.match(/[A-Za-z0-9]/g) || []).length;
       if (!alnum) continue;
@@ -2197,7 +2226,8 @@ async function verifyMarks(img, heur, spans) {
       const sc = Math.min(6, Math.max(2, 64 / Math.max(1, h.h))), c = document.createElement('canvas'); c.width = Math.max(8, Math.round(cw * sc)); c.height = Math.max(8, Math.round(ch * sc));
       const cx = c.getContext('2d', {willReadFrequently: true}); cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high'; cx.drawImage(img.canvas, x, y, cw, ch, 0, 0, c.width, c.height);
       const id = cx.getImageData(0, 0, c.width, c.height); PixelCore.thresholdForOcr(id.data, 'bright', 150); cx.putImageData(id, 0, 0);
-      const {data} = await w.recognize(c), text = String(data.text || '').replace(/\s+/g, ' ').trim();
+      let data; try { ({data} = await w.recognize(c)); } finally { releaseCanvas(c); }
+      const text = String(data.text || '').replace(/\s+/g, ' ').trim();
       h.read = text;
       if (img.tagTerms && img.tagTerms.length && /[A-Za-z0-9]{3}/.test(text) && ScanV7.matchTagTerms([{text, x: h.x, y: h.y, w: h.w, h: h.h, conf: data.confidence}], img.tagTerms).length) { h.verdict = 'cover'; h.vcls = 'NAME'; continue; }   // v13
       if (!/[A-Za-z0-9]{2}/.test(text) || data.confidence < 55) { if (h.w <= h.h * 1.4) h.verdict = 'keep'; continue; }   // unreadable: a lone glyph is left alone, anything longer follows the zone default
@@ -2213,7 +2243,8 @@ async function verifyMarks(img, heur, spans) {
   }
 }
 async function findText(img) {
-  let ocrError = null, heurAll = [], spans = [];
+  let ocrError = null, heurAll = [], spans = [], wordCount = 0;
+  img.ocrFailed = false;
   img.progress = 0.03; updateProgress(img);
   try { const a = await analyseImage(img); img._cone = a.cone; heurAll = a.heur; } catch (e) { console.error(e); }
   let heur = settings.ocr.heur ? heurAll : [];
@@ -2221,15 +2252,20 @@ async function findText(img) {
   img.progress = 0.12; updateProgress(img);
   try {
     if (window.__forceOcrFail) throw new Error('OCR disabled for testing');
-    await readWords(img, ocrPasses(img), (k, n, words, weak) => {
+    const res = await readWords(img, ocrPasses(img), (k, n, words, weak) => {
+      wordCount = Math.max(wordCount, words.length + weak.length);
       spans = spansFor(img, words, weak); img.dets = buildDets(img, spans, heur); firstBoxes(img);   // boxes appear as each pass finishes
       img.progress = 0.12 + 0.88 * (k + 1) / n; live(img);
     }, {img, base: 0.12, span: 0.88});
+    wordCount = Math.max(wordCount, res.words.length + res.weak.length);
+    if (wordCount === 0 && heurAll.length > 0) throw new Error('Text reader returned no words');
     if (heur.length && spans) { try { await verifyMarks(img, heur, spans); img.dets = buildDets(img, spans, heur); firstBoxes(img); live(img); } catch (e) { console.error(e); } }
   } catch (e) { ocrError = e; }
   if (ocrError) {
+    img.ocrFailed = true;
     heur = heurAll; img.dets = buildDets(img, spans, heur, true); firstBoxes(img);
     img.ocrMsg = 'Text reader could not start (' + (ocrError.message || ocrError) + '). Used the simpler bright-mark detector instead.';
+    if (!img.dets.some(d => d.on)) throw ocrError;
   }
 }
 
@@ -3534,7 +3570,7 @@ async function makeOutputs(lbl, verb) {
   for (let i = 0; i < n; i++) {
     const img = state.images[i];
     if (isVid(img)) { const gif = useGif(img); files.push(await (gif ? encodeGif : encodeVideo)(img, p => { lbl.textContent = `${verb} ${Math.round(p * 100)}%`; })); }
-    else files.push(new File([await toJpeg(renderOutput(img))], img.outName, {type: 'image/jpeg', lastModified: 0}));
+    else { const oc = renderOutput(img); try { files.push(new File([await toJpeg(oc)], img.outName, {type: 'image/jpeg', lastModified: 0})); } finally { releaseCanvas(oc); } }
   }
   window.__lastFiles = files; outCache = {sig, files}; return outCache;
 }

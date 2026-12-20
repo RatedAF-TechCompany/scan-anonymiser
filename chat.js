@@ -236,9 +236,13 @@ async function run(m) {
     const errs = errTexts(), imgs = A.state.images.slice();
     let out = null;
     if (imgs.length && m.allText) { applyAllText(imgs); if (window.JRNAllText) await JRNAllText.sweepAll(imgs); }   // v20
-    if (imgs.length) {
+    const hardFailedIdx = new Set(imgs.map((im, i) => (im.ocr === 'failed' || (im.ocrFailed && !im.dets.some(d => d.on))) ? i : -1).filter(i => i >= 0));
+    if (imgs.length && hardFailedIdx.size < imgs.length) {
       ty.set(imgs.some(i => i.kind === 'VIDEO') ? 'Making the clean copies…' : 'Almost done…');
-      out = await A.makeOutputs({set textContent(v) { ty.set(String(v)); }, get textContent() { return ''; }}, 'Making the clean copy');
+      const rawOut = await A.makeOutputs({set textContent(v) { ty.set(String(v)); }, get textContent() { return ''; }}, 'Making the clean copy');
+      if (rawOut && rawOut.files) {
+        out = {sig: rawOut.sig, files: rawOut.files.filter((_, i) => !hardFailedIdx.has(i))};
+      }
     }
     await deleteSent(m);
     ty.row.remove();
@@ -275,17 +279,27 @@ function summary(r) {
 function reply(out, imgs, errs, allT) {
   const row = el('div', 'c-row in'); row.dataset.msg = 'reply';
   const b = el('div', 'c-bub c-in'); row.appendChild(b);
+  const hardFailed = imgs.map((im, i) => (im.ocr === 'failed' || (im.ocrFailed && !im.dets.some(d => d.on))) ? i + 1 : 0).filter(Boolean);
+  const softFailed = imgs.map((im, i) => (im.ocrFailed && im.ocr !== 'failed' && im.dets.some(d => d.on)) ? i + 1 : 0).filter(Boolean);
   if (!out || !out.files.length) {
-    b.appendChild(el('p', 'c-txt', esc(errs.length ? "I couldn't open " + (errs.length === 1 ? 'that file' : 'those files') + '.' : 'Nothing to clean.')));
+    const msg = hardFailed.length
+      ? "I couldn't run the text reader on " + (hardFailed.length === 1 ? 'that scan' : 'those scans') + ', so nothing was redacted and no files were returned. Refresh the page and try again, or tap Edit to cover names by hand.'
+      : (errs.length ? "I couldn't open " + (errs.length === 1 ? 'that file' : 'those files') + '.' : 'Nothing to clean.');
+    b.appendChild(el('p', 'c-txt', esc(msg)));
     errs.forEach(e => b.appendChild(el('p', 'c-note', esc(e))));
-    b.appendChild(el('div', 'c-meta', '<span>' + hhmm() + '</span>'));
+    const meta = el('div', 'c-meta');
+    if (hardFailed.length && imgs.length) {
+      const edBtn = el('button', 'c-edit', ic('i-pencil') + '<span>Edit</span>'); edBtn.type = 'button'; edBtn.onclick = () => openEditor(0);
+      meta.appendChild(edBtn);
+    }
+    meta.appendChild(el('span', '', hhmm())); b.appendChild(meta);
     logEl.appendChild(row); scrollEnd(true); return;
   }
   const r = {row, bub: b, files: out.files, sig: out.sig, urls: [], editable: true, link: null, busy: false, allText: !!allT};
   r.grid = el('div'); b.appendChild(r.grid);
   r.txt = el('p', 'c-txt'); b.appendChild(r.txt);
-  const failed = imgs.map((im, i) => im.ocr === 'failed' ? i + 1 : 0).filter(Boolean);
-  if (failed.length) b.appendChild(el('p', 'c-note', esc("I couldn't read the text on " + (failed.length === 1 ? 'scan ' + failed[0] : 'scans ' + failed.join(', ')) + ', so it may not be fully covered. Tap Edit to cover anything by hand.')));
+  if (hardFailed.length) b.appendChild(el('p', 'c-note', esc("I couldn't redact " + (hardFailed.length === 1 ? 'scan ' + hardFailed[0] : 'scans ' + hardFailed.join(', ')) + ', so ' + (hardFailed.length === 1 ? 'it was' : 'they were') + ' left out instead of returned unredacted. Tap Edit to cover them by hand.')));
+  if (softFailed.length) b.appendChild(el('p', 'c-note', esc("The text reader couldn't run on " + (softFailed.length === 1 ? 'scan ' + softFailed[0] : 'scans ' + softFailed.join(', ')) + ', so the simpler bright-mark detector was used. Check carefully before you share.')));
   errs.forEach(e => b.appendChild(el('p', 'c-note', esc(e))));
   const meta = el('div', 'c-meta');
   r.edit = el('button', 'c-edit', ic('i-pencil') + '<span>Edit</span>'); r.edit.type = 'button'; r.edit.setAttribute('aria-label', 'Edit these scans');
