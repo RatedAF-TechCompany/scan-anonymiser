@@ -1,0 +1,162 @@
+/* JustRemoveNames: high-craft motion layer (staged, not deployed).
+   Progressive enhancement: every rule is scoped to classes/elements that motion.js adds.
+   Without motion.js nothing here applies. Palette: Moremi (#FAF5EA, #0A0A0A, #65635F, #01D388, #DFF0DF). */
+
+:root{
+  --hc-ink:#0A0A0A; --hc-bg:#FAF5EA; --hc-mut:#65635F; --hc-green:#01D388; --hc-pale:#DFF0DF;
+  --hc-card:#FCFAF4; --hc-line:#E5E0D4; --hc-red:#B42318;
+  --hc-spring:cubic-bezier(.34,1.56,.64,1);
+  --hc-ease:cubic-bezier(.2,.8,.2,1);
+}
+
+/* ---------- 1. Toggle squash ---------- */
+/* #cAllText: the knob is the span.c-sw::after (18px, travels 16px) */
+#cAllText.hc-sq + .c-sw::after{animation:hc-sq-all .44s var(--hc-ease) both}
+#cAllText.hc-sq:checked + .c-sw::after{transform-origin:0 50%}
+#cAllText.hc-sq:not(:checked) + .c-sw::after{transform-origin:100% 50%}
+@keyframes hc-sq-all{
+  0%{transform:translateX(var(--hc-from,0px)) scaleX(1) scaleY(1)}
+  38%{transform:translateX(var(--hc-mid,8px)) scaleX(1.5) scaleY(.9)}
+  72%{transform:translateX(var(--hc-to,16px)) scaleX(.9) scaleY(1.08)}
+  100%{transform:translateX(var(--hc-to,16px)) scaleX(1) scaleY(1)}
+}
+/* editor / settings switches: input.switch::after (22px knob, travels 20px) */
+input.switch.hc-sq::after{animation:hc-sq-sw .44s var(--hc-ease) both}
+input.switch.hc-sq:checked::after{transform-origin:0 50%}
+input.switch.hc-sq:not(:checked)::after{transform-origin:100% 50%}
+@keyframes hc-sq-sw{
+  0%{transform:translateX(var(--hc-from,0px)) scaleX(1) scaleY(1)}
+  38%{transform:translateX(var(--hc-mid,10px)) scaleX(1.5) scaleY(.9)}
+  72%{transform:translateX(var(--hc-to,20px)) scaleX(.9) scaleY(1.08)}
+  100%{transform:translateX(var(--hc-to,20px)) scaleX(1) scaleY(1)}
+}
+
+/* ---------- 2. Hold to confirm ---------- */
+.hc-hold{position:relative!important;overflow:hidden;isolation:isolate;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+.hc-hold-fill{position:absolute;inset:0;z-index:-1;pointer-events:none;background:rgb(180 35 24 / .16);
+  transform-origin:0 50%;transform:scaleX(var(--hc-p,0));transition:transform .32s var(--hc-ease);will-change:transform}
+.hc-hold.hc-holding .hc-hold-fill{background:rgb(180 35 24 / .22);transition:none}
+.hc-hold.hc-held .hc-hold-fill{background:rgb(180 35 24 / .3)}
+.hc-hold-hint{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translate(-50%,4px);white-space:nowrap;pointer-events:none;
+  font:600 .75rem/1 "Nunito Sans",system-ui,sans-serif;color:#fff;background:var(--hc-ink);padding:7px 10px;border-radius:8px;opacity:0;
+  transition:opacity .18s,transform .18s var(--hc-ease);z-index:60}
+.hc-hold-hint.on{opacity:1;transform:translate(-50%,0)}
+#cMenu .hc-hold-hint{bottom:auto;top:calc(100% + 6px)}
+
+/* ---------- 3. Magnetic button ---------- */
+.hc-mag{transition:transform .45s var(--hc-spring),background .15s,box-shadow .15s,border-color .15s!important;will-change:transform}
+.hc-mag.hc-mag-live{transition:transform .12s ease-out,background .15s,box-shadow .15s!important}
+.hc-mag-in{display:inline-flex;align-items:center;justify-content:center;gap:inherit;transition:transform .5s var(--hc-spring);pointer-events:none}
+.hc-mag.hc-mag-live .hc-mag-in{transition:transform .14s ease-out}
+.hc-mag-in > *{pointer-events:none}
+
+/* ---------- 4. Tap pill glide ---------- */
+.hc-seg{position:relative!important;isolation:isolate}
+.hc-seg > button{position:relative;z-index:1}
+.hc-seg.hc-seg-on > button.on,.hc-seg.hc-seg-on > button[aria-pressed=true]{background-color:transparent!important}
+.hc-seg.hc-seg-on > button.on:hover,.hc-seg.hc-seg-on > button[aria-pressed=true]:hover{background-color:transparent!important}
+.hc-pill{position:absolute;left:0;top:0;z-index:0;pointer-events:none;background:var(--blue,#0B7A55);border-radius:0;
+  transition:left .42s var(--hc-ease),width .42s var(--hc-ease),opacity .2s}
+.hc-pill.hc-lead-r{transition:width .2s cubic-bezier(.3,.7,.3,1),left .34s .1s var(--hc-ease),opacity .2s}
+.hc-pill.hc-lead-l{transition:left .2s cubic-bezier(.3,.7,.3,1),width .34s .1s var(--hc-ease),opacity .2s}
+
+/* ---------- 5. Skeleton handoff ---------- */
+.c-cell.hc-sk{position:relative}
+.hc-skel{position:absolute;inset:0;z-index:4;pointer-events:none;overflow:hidden;background:#E9E4D8;
+  --hc-m:120%;
+  -webkit-mask-image:linear-gradient(115deg,#000 0 calc(var(--hc-m) - 16%),rgb(0 0 0 / 0) calc(var(--hc-m) + 16%),rgb(0 0 0 / 0) 100%);
+  mask-image:linear-gradient(115deg,#000 0 calc(var(--hc-m) - 16%),rgb(0 0 0 / 0) calc(var(--hc-m) + 16%),rgb(0 0 0 / 0) 100%);
+  transition:--hc-m .95s cubic-bezier(.45,0,.25,1)}
+@property --hc-m{syntax:"<percentage>";inherits:false;initial-value:120%}
+.hc-skel::before{content:"";position:absolute;inset:-20%;
+  background:linear-gradient(115deg,transparent 35%,rgb(255 255 255 / .85) 50%,transparent 65%);
+  background-size:250% 250%;animation:hc-shim 1.25s linear infinite}
+@keyframes hc-shim{0%{background-position:120% 120%}100%{background-position:-60% -60%}}
+.hc-skel.hc-skel-out{--hc-m:-20%}
+
+/* ---------- 6. Button to progress ---------- */
+.hc-b2p{position:relative!important;overflow:hidden}
+.hc-b2p > :not(.hc-b2p-track){transition:opacity .18s ease,transform .3s var(--hc-ease)}
+.hc-b2p-track{position:absolute;left:0;right:0;top:50%;height:6px;margin-top:-3px;border-radius:999px;overflow:hidden;
+  background:rgb(10 10 10 / .12);opacity:0;transform:scaleX(.2);transition:opacity .2s ease .08s,transform .34s var(--hc-ease);pointer-events:none}
+.hc-b2p.pri .hc-b2p-track,.hc-b2p.jg-go .hc-b2p-track{background:rgb(10 10 10 / .18)}
+.hc-b2p-track > i{display:block;height:100%;width:100%;border-radius:inherit;background:var(--hc-ink);transform-origin:0 50%;transform:scaleX(var(--hc-bp,0));transition:transform .25s linear}
+.hc-b2p.pri .hc-b2p-track > i,.hc-b2p.jg-go .hc-b2p-track > i{background:#0A0A0A}
+.hc-b2p:not(.pri):not(.jg-go) .hc-b2p-track > i{background:#0B7A55}
+.hc-b2p.hc-b2p-run{border-radius:999px!important;transform:scaleY(.2)!important;transition:transform .32s var(--hc-ease),background .2s!important}
+.hc-b2p.hc-b2p-run > :not(.hc-b2p-track){opacity:0;transform:scaleY(3)}
+.hc-b2p.hc-b2p-run .hc-b2p-track{opacity:1;transform:scaleX(1) scaleY(5)}
+.hc-b2p.hc-b2p-run .hc-b2p-track > i{transform:scaleX(var(--hc-bp,0)) }
+.hc-b2p.hc-b2p-done .hc-b2p-track > i{background:var(--hc-green)}
+.hc-b2p[disabled].hc-b2p-run{opacity:1!important}
+
+/* ---------- 7. Origin aware menu ---------- */
+#cMenu.hc-origin{transform-origin:var(--hc-ox,100%) var(--hc-oy,0%);transition:opacity .18s ease,transform .26s var(--hc-spring),visibility 0s}
+#cMenu.hc-origin[hidden]{display:flex!important;visibility:hidden;opacity:0;transform:scale(.6);pointer-events:none;
+  transition:opacity .14s ease,transform .16s ease,visibility 0s .16s}
+#cMenu.hc-origin.hc-menu-in{opacity:1;transform:scale(1)}
+
+/* ---------- 8. Search expand (guide pages) ---------- */
+.hc-sx{position:relative;display:flex;align-items:center;height:40px;width:40px;flex:none;border-radius:999px;
+  background:transparent;border:1px solid transparent;transition:width .42s var(--hc-spring),background .25s,border-color .25s}
+.hc-sx.hc-open{width:min(280px,46vw);background:#fff;border-color:var(--hc-line)}
+.hc-sx-btn{appearance:none;border:0;background:none;width:40px;height:40px;flex:none;border-radius:50%;display:grid;place-items:center;cursor:pointer;color:var(--hc-ink);padding:0;
+  transition:transform .42s var(--hc-spring)}
+.hc-sx.hc-open .hc-sx-btn{transform:translateX(0);cursor:default}
+.hc-sx-btn svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.hc-sx-btn:focus-visible{outline:2px solid #0B7A55;outline-offset:2px}
+.hc-sx input{appearance:none;border:0;background:none;outline:none;flex:1 1 auto;min-width:0;width:0;height:100%;padding:0 6px 0 0;
+  font:500 .9375rem/1 "Nunito Sans",system-ui,sans-serif;color:var(--hc-ink);opacity:0;transition:opacity .2s .12s}
+.hc-sx.hc-open input{opacity:1}
+.hc-sx input::placeholder{color:#8C8981}
+.hc-sx kbd{flex:none;margin-right:10px;font:600 .6875rem/1 "Nunito Sans",system-ui,sans-serif;color:var(--hc-mut);border:1px solid var(--hc-line);border-radius:6px;padding:4px 6px;opacity:0;transition:opacity .2s .16s;background:#FAF5EA}
+.hc-sx.hc-open kbd{opacity:1}
+.hc-sx:not(.hc-open) input,.hc-sx:not(.hc-open) kbd{pointer-events:none}
+.hc-sx-res{position:absolute;right:0;top:calc(100% + 8px);width:min(340px,86vw);background:var(--hc-card);border:1px solid var(--hc-line);border-radius:16px;
+  box-shadow:0 20px 25px -5px rgb(0 0 0 / .10),0 10px 10px -5px rgb(0 0 0 / .05);padding:6px;z-index:40;display:flex;flex-direction:column;max-height:60vh;overflow:auto}
+.hc-sx-res[hidden]{display:none}
+.hc-sx-res button{appearance:none;border:0;background:none;text-align:left;padding:10px 12px;border-radius:10px;font:500 .9375rem/1.35 "Nunito Sans",system-ui,sans-serif;color:var(--hc-ink);cursor:pointer}
+.hc-sx-res button:hover,.hc-sx-res button.sel{background:#F1EBDD}
+.hc-sx-res .hc-sx-none{padding:10px 12px;color:var(--hc-mut);font:500 .9rem/1.3 "Nunito Sans",system-ui,sans-serif}
+.hc-flash{animation:hc-flash 1.6s ease both;border-radius:6px}
+@keyframes hc-flash{0%,60%{background:var(--hc-pale)}100%{background:transparent}}
+@media (max-width:600px){.hc-sx.hc-open{width:min(220px,52vw)}.hc-sx kbd{display:none}}
+@media (max-width:400px){header.site .util .guides-link{display:none}.hc-sx.hc-open{width:min(200px,56vw)}}
+
+/* ---------- 9. Velocity tilt ---------- */
+.hc-vt{position:fixed;left:0;top:0;z-index:90;pointer-events:none;padding:6px 10px;border-radius:9px;background:var(--hc-ink);color:#fff;
+  font:700 .8125rem/1 "Nunito Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;
+  transform:translate(-50%,-100%) translateY(-14px) rotate(var(--hc-tilt,0deg));transform-origin:50% 130%;
+  opacity:0;transition:opacity .15s ease;will-change:transform}
+.hc-vt.on{opacity:1}
+.hc-vt::after{content:"";position:absolute;left:50%;top:100%;margin-left:-5px;border:5px solid transparent;border-top-color:var(--hc-ink)}
+
+/* ---------- 10. Liquid heart ---------- */
+.jrn-credit .hc-heart,.hc-heart{pointer-events:auto}
+.hc-heart{appearance:none;border:0;background:none;padding:0;margin:0 0 0 .35em;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;
+  cursor:pointer;color:#B42318;border-radius:50%;vertical-align:middle;flex:none;transition:transform .3s var(--hc-spring)}
+.hc-heart:hover{transform:scale(1.12)}
+.hc-heart:active{transform:scale(.92)}
+.hc-heart:focus-visible{outline:2px solid #0B7A55;outline-offset:2px}
+.hc-heart svg{width:20px;height:20px;display:block;overflow:visible}
+.hc-heart .hc-h-line{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+.hc-heart .hc-h-liq{fill:#E5484D;transition:transform 1.15s cubic-bezier(.3,.6,.25,1)}
+.hc-heart .hc-h-wave{animation:hc-wave 1.1s linear infinite}
+.hc-heart.hc-liked .hc-h-wave{animation-duration:2.6s}
+@keyframes hc-wave{from{transform:translateX(0)}to{transform:translateX(-24px)}}
+.hc-heart.hc-pop svg{animation:hc-pop .5s var(--hc-spring)}
+@keyframes hc-pop{0%{transform:scale(1)}40%{transform:scale(1.28)}100%{transform:scale(1)}}
+.hc-heart-note{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ---------- reduced motion ---------- */
+@media (prefers-reduced-motion:reduce){
+  #cAllText.hc-sq + .c-sw::after,input.switch.hc-sq::after{animation:none!important}
+  .hc-skel::before{animation:none!important}
+  .hc-skel{transition:none!important}
+  .hc-heart .hc-h-wave{animation:none!important}
+  .hc-heart.hc-pop svg{animation:none!important}
+  .hc-mag,.hc-mag-in{transform:none!important}
+  .hc-pill,.hc-sx,.hc-sx-btn,.hc-hold-fill,.hc-b2p,.hc-b2p-track{transition-duration:.001ms!important;transition-delay:0s!important}
+  #cMenu.hc-origin,#cMenu.hc-origin[hidden]{transform:none!important;transition:none!important}
+  .hc-flash{animation:none!important}
+}

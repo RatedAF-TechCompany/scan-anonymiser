@@ -284,15 +284,23 @@ function reply(out, imgs, errs, allT) {
   logEl.appendChild(row); latest = r; T.replies.push(r); scrollEnd(true);
 }
 function renderReply(r) {
-  r.urls.forEach(freeUrl); r.urls = r.files.map(f => mkUrl(f));
-  const list = r.files.map((f, i) => ({kind: /^video\//.test(f.type) ? 'video' : 'image', url: r.urls[i], label: 'Clean copy ' + (i + 1)}));
+  r.urls.forEach(freeUrl); r.gateSeq = (r.gateSeq || 0) + 1;
+  const G = window.JRNGate, lk = !!(G && G.locked(r));   // v25: batches of 2+ stay blurred until this browser has verified its email
+  r.urls = lk ? [] : r.files.map(f => mkUrl(f));   // locked: no full-res blob URL is created or put in the page
+  const list = r.files.map((f, i) => ({kind: /^video\//.test(f.type) ? 'video' : 'image', url: lk ? null : r.urls[i], label: 'Clean copy ' + (i + 1)}));
   const g = gridOf(list); g.classList.add('c-clean');
-  [...g.children].forEach((c, i) => { c.setAttribute('role', 'button'); c.tabIndex = 0; c.setAttribute('aria-label', 'Open clean copy ' + (i + 1) + ' of ' + list.length);
-    c.onclick = () => openViewer(r, i); c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openViewer(r, i); } }; });
+  if (lk) {
+    g.classList.add('jg-locked'); const seq = r.gateSeq;
+    [...g.children].forEach((c, i) => { c.querySelector('.c-play')?.remove(); G.preview(r.files[i]).then(cv => { if (seq === r.gateSeq && c.isConnected) c.prepend(cv); }); });
+  }
+  [...g.children].forEach((c, i) => { c.setAttribute('role', 'button'); c.tabIndex = 0; c.setAttribute('aria-label', lk ? 'Clean copy ' + (i + 1) + ' of ' + list.length + ', locked until you verify your email' : 'Open clean copy ' + (i + 1) + ' of ' + list.length);
+    c.onclick = () => lk ? G.require(r, () => openViewer(r, i)) : openViewer(r, i); c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); c.onclick(); } }; });
   r.grid.replaceWith(g); r.grid = g;
   r.txt.textContent = summary(r);
   r.dl.querySelector('span').textContent = r.files.length === 1 ? 'Download' : 'Download all';
   setEditable(r, r.editable);
+  const acts = r.dl.parentElement; if (acts) acts.classList.toggle('jg-acts-locked', lk);
+  if (lk) G.hold(r, () => renderReply(r)); else if (r.link) showLinkLine(r);
 }
 function setEditable(r, on) { r.editable = !!on; if (r.edit) r.edit.hidden = !on; }
 
@@ -330,6 +338,7 @@ function btnState(btn, text, cls, ms, back) {
   clearTimeout(btn._t); if (ms) btn._t = setTimeout(() => { s.textContent = back; btn.classList.remove('ok'); }, ms);
 }
 async function downloadAll(r) {
+  if (window.JRNGate && JRNGate.locked(r)) return void JRNGate.require(r, () => downloadAll(r));   // v25
   if (r.dlBusy || !r.files.length) return; r.dlBusy = true;
   const idle = r.files.length === 1 ? 'Download' : 'Download all';
   try {
@@ -353,11 +362,12 @@ async function linkFor(r, arm) {
 }
 function inText(iso) { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return 'soon'; const h = Math.round(ms / 3600000); return h >= 23 ? 'in 24 hours' : h >= 1 ? 'in ' + h + ' ' + plural(h, 'hour') : 'in under an hour'; }
 function showLinkLine(r) {
-  if (!r.link) { r.linkLine.hidden = true; return; }
+  if (!r.link || (window.JRNGate && JRNGate.locked(r))) { r.linkLine.hidden = true; return; }
   r.linkLine.innerHTML = '<a href="' + esc(r.link.url) + '" target="_blank" rel="noopener">' + esc(r.link.url.replace(/^https?:\/\//, '')) + '</a> · expires ' + inText(r.link.expiresAt);
   r.linkLine.hidden = false;
 }
 async function copyLink(r) {
+  if (window.JRNGate && JRNGate.locked(r)) return void JRNGate.require(r, () => copyLink(r));   // v25
   if (r.busy) return;
   const arm = window.JRNShare && JRNShare.armCopy ? JRNShare.armCopy() : null;   // the clipboard write must start inside the tap (Safari)
   r.busy = true; r.cp.disabled = true; btnState(r.cp, 'Making link…');
@@ -375,6 +385,7 @@ const EP0 = eP.textContent;
 let emailFor = null;
 const EMAIL_RE = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
 function openEmail(r) {
+  if (window.JRNGate && JRNGate.locked(r)) return void JRNGate.require(r, () => openEmail(r));   // v25
   emailFor = r; eErr.hidden = true; eDone.hidden = true; eBtns.hidden = false; eGo.disabled = false; eGo.textContent = 'Send'; eP.textContent = EP0;
   toIn.value = lastEmail; toIn.disabled = false;
   if (sheet.showModal) sheet.showModal(); else sheet.setAttribute('open', '');
@@ -409,7 +420,7 @@ sheet.addEventListener('click', e => { if (e.target === sheet) { const b = sheet
 // ---------- viewer ----------
 const viewer = $('cViewer'), vStage = $('cVStage');
 let vr = null, vi = 0;
-function openViewer(r, i) { vr = r; vi = i; showV(); if (viewer.showModal) viewer.showModal(); else viewer.setAttribute('open', ''); }
+function openViewer(r, i) { if (window.JRNGate && JRNGate.locked(r)) return void JRNGate.require(r, () => openViewer(r, i)); vr = r; vi = i; showV(); if (viewer.showModal) viewer.showModal(); else viewer.setAttribute('open', ''); }
 function showV() {
   const f = vr.files[vi], u = vr.urls[vi]; vStage.textContent = '';
   if (/^video\//.test(f.type)) { const v = document.createElement('video'); v.src = u; v.controls = true; v.playsInline = true; v.setAttribute('playsinline', ''); vStage.appendChild(v); }
@@ -428,6 +439,7 @@ viewer.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') $('cVPrev')
 let edOpener = null;
 const editorOpen = () => ED.classList.contains('open');
 function openEditor(idx) {
+  if (window.JRNGate && latest && JRNGate.locked(latest)) return void JRNGate.require(latest, () => openEditor(idx));   // v25: the editor shows the clean copies
   edOpener = document.activeElement;
   const has = A.state.images.length > 0;
   ED.classList.toggle('ed-noimg', !document.body.classList.contains('has-images'));
