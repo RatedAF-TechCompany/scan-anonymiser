@@ -41,7 +41,7 @@ let allText = false;
 const allTextOn = () => !!(allTextEl ? allTextEl.checked : allText);
 if (allTextEl) {
   allTextEl.checked = false;
-  allTextEl.addEventListener('change', () => { allText = allTextEl.checked; T.events.push('alltext-' + (allText ? 'on' : 'off')); });
+  allTextEl.addEventListener('change', () => { allText = allTextEl.checked; T.events.push('alltext-' + (allText ? 'on' : 'off')); if (allText) { try { window.jrnEv && jrnEv('alltext_on'); } catch (e) {} } });
   window.addEventListener('pageshow', () => { if (!allText) allTextEl.checked = false; });
 }
 function padAllText(img, d) {
@@ -89,6 +89,7 @@ try { if (matchMedia('(pointer:fine)').matches) fileIn.removeAttribute('accept')
 function addToTray(files) {
   const arr = [...(files || [])].filter(f => f && typeof f.size === 'number');
   if (!arr.length) return;
+  try { window.jrnEv && jrnEv('upload'); } catch (e) {}   // analytics: anonymous count only
   for (const f of arr) { const kind = kindOf(f); tray.push({file: f, kind, url: (kind === 'image' || kind === 'video') ? mkUrl(f) : null}); }
   renderTray();
   requestAnimationFrame(() => { trayIn.scrollLeft = trayIn.scrollWidth; });
@@ -180,6 +181,7 @@ async function sendDrive(text) {
   pr.row.remove();
   driveBusy = false; sendBtn.classList.remove('drive-busy');
   T.events.push('drive-fetched-' + res.files.length);
+  try { window.jrnEv && jrnEv('link_paste'); } catch (e) {}   // analytics: anonymous count only
   if (res.failed.length) botSay(res.failed.length + ' ' + plural(res.failed.length, onlyDrive ? 'file' : 'image') + (onlyDrive ? ' from Google Drive' : '') + " couldn't be downloaded and " + (res.failed.length === 1 ? 'was' : 'were') + ' skipped.');
   addToTray(res.files);            // exactly like picked or dropped files (scans already waiting in the tray go too)
   const had = tray.length; send();  // and sent the same way, so the "Black out all text" switch applies
@@ -240,6 +242,7 @@ async function run(m) {
     }
     await deleteSent(m);
     ty.row.remove();
+    if (out && out.files && out.files.length) { try { window.jrnEv && jrnEv('clean'); } catch (e) {} }   // analytics: anonymous count only
     reply(out, imgs, errs, m.allText);
   } catch (e) {
     console.error(e);
@@ -355,6 +358,7 @@ function btnState(btn, text, cls, ms, back) {
 async function downloadAll(r) {
   if (window.JRNGate && JRNGate.locked(r)) return void JRNGate.require(r, () => downloadAll(r));   // v25
   if (r.dlBusy || !r.files.length) return; r.dlBusy = true;
+  try { window.jrnEv && jrnEv('download'); } catch (e) {}   // analytics: anonymous count only
   const idle = r.files.length === 1 ? 'Download' : 'Download all';
   try {
     if (r.files.length === 1) saveBlob(r.files[0], r.files[0].name);

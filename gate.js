@@ -131,6 +131,7 @@ function open() {
   opener = document.activeElement;
   showStep(pendingEmail && step === 2 ? 2 : 1);
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+  try { window.jrnEv && jrnEv('gate_prompt'); } catch (e) {}   // analytics: anonymous count only
   setTimeout(() => { const f = step === 2 ? $('jgCode') : ($('jgName').value ? $('jgEmail') : $('jgName')); try { f.focus({preventScroll: true}); } catch {} }, 40);
 }
 
@@ -154,6 +155,7 @@ async function sendCode(resend) {
   const btn = resend ? $('jgResend') : $('jgSend'); btn.disabled = true; if (!resend) btn.textContent = 'Sending…';
   try {
     await post('/api/gate/send-code', {name: resend ? pendingName : name, email: resend ? pendingEmail : email});
+    try { window.jrnEv && jrnEv('gate_sent'); } catch (e) {}   // analytics: anonymous count only
     if (!resend) { pendingName = name; pendingEmail = email; }
     resendAt = Date.now() + 30000;
     showStep(2); setTimeout(() => $('jgCode').focus(), 30);
@@ -170,6 +172,7 @@ async function verify() {
   try {
     const data = await post('/api/gate/verify-code', {email: pendingEmail, code});
     saveVerified({v: 1, token: String(data.token || ''), email: pendingEmail, name: pendingName, at: new Date().toISOString()});
+    try { window.jrnEv && jrnEv('gate_verified'); } catch (e) {}   // analytics: anonymous count only
     unlock();
   } catch (e) { err(2, e.message); $('jgCode').select(); }
   finally { verifying = false; btn.disabled = false; btn.textContent = 'Verify'; }

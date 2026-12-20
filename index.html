@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<!-- Privacy lock: the page may only talk to its own folder. No third-party hosts, no uploads, no analytics. -->
+<!-- Privacy lock: the page may only talk to its own folder and our own share.justremovenames.com. No third-party hosts, no uploads, no cookies. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://share.justremovenames.com https://www.googleapis.com https://drive.usercontent.google.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="theme-color" content="#FAF5EA">
 <link rel="manifest" href="manifest.webmanifest">
@@ -3514,9 +3514,11 @@ async function deliver(files, sig, secondTap) {
         if (lbl) lbl.textContent = 'Download';
         return;
       }
+      try { window.jrnEv && jrnEv('download'); } catch (e) {}   // analytics: anonymous count only
       await triggerDownloads(files);                                                                   // share failed for another reason
     }
   } else {
+    try { window.jrnEv && jrnEv('download'); } catch (e) {}   // analytics: anonymous count only
     await triggerDownloads(files);
   }
   ready = null;
@@ -3581,6 +3583,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !wind
 </script>
 <script src="alltext.js"></script>
 <script src="drive.js"></script>
+<script src="ev.js"></script>
 <script src="gate.js"></script>
 <script src="chat.js"></script>
 <script src="motion.js" defer></script>
