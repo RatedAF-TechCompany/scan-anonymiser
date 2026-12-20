@@ -1,4 +1,4 @@
-/* JustRemoveNames: email gate for batches of 2+ clean copies (staged, v25).
+/* JustRemoveNames: email gate for batches of 2+ clean copies (v25).
    Self-contained: injects its own Moremi-styled dialog and CSS. chat.js calls four small hooks:
      JRNGate.locked(r)      true when this reply is a batch of 2+ and this browser has not verified its email yet
      JRNGate.preview(file)  -> Promise<canvas>: a small, blurred copy of a clean image (the full-res blob URL is never put in the page)

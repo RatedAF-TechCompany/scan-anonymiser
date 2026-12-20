@@ -2,14 +2,78 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://justremovenames.com/</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/guides/</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://justremovenames.com/guides/remove-name-from-baby-scan.html</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-20</lastmod>
   </url>
   <url>
     <loc>https://justremovenames.com/guides/anonymise-ultrasound-images.html</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/guides/anonymise-dicom-online.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/guides/remove-patient-name-from-ultrasound.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/guides/blur-name-on-baby-scan-video.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/guides/redact-ultrasound-cine-loop.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/guides/gdpr-anonymise-medical-images.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/guides/redact-document-online.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/guides/on-device-vs-cloud-ai-redaction.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/for-clinics/</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/examples/</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/es/anonymise-ultrasound-images.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/es/remove-name-from-baby-scan.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/fr/anonymise-ultrasound-images.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/fr/remove-name-from-baby-scan.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/de/anonymise-ultrasound-images.html</loc>
+    <lastmod>2026-12-20</lastmod>
+  </url>
+  <url>
+    <loc>https://justremovenames.com/de/remove-name-from-baby-scan.html</loc>
+    <lastmod>2026-12-20</lastmod>
   </url>
 </urlset>

@@ -113,7 +113,22 @@ function renderTray() {
   syncSend();
 }
 let driveBusy = false;
-const PLACEHOLDER = 'Add scans or paste a link…';   // v23
+let PLACEHOLDER = 'Add scans or paste a link…';   // v23
+// Competitive upgrade (staged): an optional ?from= link from a guide only tailors the empty composer placeholder to that use case.
+// It adds no captions and never changes the "Black out all text" switch, which stays off unless the user turns it on.
+const FROM_PLACEHOLDER = {
+  dicom: 'Drop DICOM (.dcm) files here…',
+  ultrasound: 'Drop ultrasound images here…',
+  'baby-scan': 'Drop baby scan photos here…',
+  'baby-video': 'Drop a baby scan video or MP4 here…',
+  cine: 'Drop an ultrasound cine loop or MP4 here…',
+  gdpr: 'Drop medical images or DICOM files here…',
+  document: 'Drop a document or screenshot here…',
+  compare: 'Drop scans, videos or DICOM files here…'
+};
+let fromPlaceholder = '';
+try { const f = new URLSearchParams(location.search).get('from'); if (f && Object.prototype.hasOwnProperty.call(FROM_PLACEHOLDER, f)) fromPlaceholder = FROM_PLACEHOLDER[f]; } catch (e) {}
+if (fromPlaceholder) PLACEHOLDER = fromPlaceholder;
 function typed() { return (pill.value || '').trim(); }
 function syncSend() { sendBtn.disabled = driveBusy || (!tray.length && !typed()); }
 const pick = () => fileIn.click();
