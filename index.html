@@ -2103,7 +2103,7 @@ const OWN_WM = ['officeofnajib'];
 const wmNorm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 function ownWmWord(tx) {
   const n = wmNorm(tx); if (n.length < 4) return false;
-  const ts = [settings.wm && settings.wm.text, ...OWN_WM].map(wmNorm).filter(t => t.length >= 4);
+  const ts = [settings.wm && !isBrandWmText(settings.wm.text) ? settings.wm.text : '', ...OWN_WM].map(wmNorm).filter(t => t.length >= 4);
   return ts.some(t => t === n || (n.length >= Math.max(5, Math.ceil(t.length * 0.6)) && t.includes(n)) || (n.length >= 5 && t.startsWith(n)) || (n.length > t.length && n.includes(t) && n.length - t.length <= 2) || (n.length >= 6 && ScanV7.lev(n, t, 3) <= Math.max(1, Math.floor(t.length * 0.25))));
 }
 // v16: a word is the burned-in watermark only when it reads as most of it, or it is a piece glued to such a word on the same line
@@ -2115,7 +2115,7 @@ function wmApprox(c, ts) {
     return false; });
 }
 function ownWmList(list) {
-  const ts = [settings.wm && settings.wm.text, ...OWN_WM].map(wmNorm).filter(t => t.length >= 4);
+  const ts = [settings.wm && !isBrandWmText(settings.wm.text) ? settings.wm.text : '', ...OWN_WM].map(wmNorm).filter(t => t.length >= 4);
   const strong = list.filter(w => ownWmWord(w.text));
   // a run of 2-4 words glued on one line that together read as the watermark ('Offic' 'ceo' 'najl' = 'Officeofnajib')
   const rows = list.slice().sort((a, b) => a.x - b.x);
@@ -2414,7 +2414,9 @@ function buildDets(img, spans, heur, failSafe) {
   });
   try { inkGrow(img, dets, keepR); } catch (e) { console.error(e); }   // v16: pixel check, no sliver of a name left
   bridgeDets(img, dets, keepR);
-  try { return mergeIdentityDets(img, dets, keepR); } catch (e) { console.error(e); return dets; }   // v16: one block per name
+  let merged; try { merged = mergeIdentityDets(img, dets, keepR); } catch (e) { console.error(e); merged = dets; }   // v16: one block per name
+  let fixed; try { fixed = headerRepair(img, merged); } catch (e) { console.error(e); fixed = merged; }
+  try { return keepIndexValues(img, fixed); } catch (e) { console.error(e); return fixed; }   // ANO-50: whole header phrases
 }
 // v16: pixel check after covering. Past each edge of a cover, on the text band, any text pixels still showing (a letter OCR cut off or never
 // read) extend the cover until clean background (a word gap), a cell divider or kept text; ascenders / descenders too. Padding ~30% of the
@@ -2530,6 +2532,161 @@ function mergeBoxes(list) {
   return out.length < list.length ? mergeBoxes(out) : out;
 }
 
+
+// ---------- ANO-50 rebuild: header phrase expansion + identifier patterns the word classifier leaves in pieces ----------
+// OCR splits a header phrase into words and the classifier judges each word alone, so dictionary words inside a name or clinic
+// ('SAMPLE', 'DEMO', 'Window') and codes on the line under a covered name stayed visible. This pass works on whole phrases:
+// the text runs of one header line between column gutters. A run that holds an identifier is covered as a whole, except the
+// clinical readouts in it (GA=, MI, TIs, Hz/cm, probe ...), and a line directly under a covered name joins its block when it is a
+// site / accession code or a continuation of the same identity block. Runs with no identifier are left exactly as they were.
+const HR_CLIN = /^(GA|EDD|EDC|LMP|EFW|BPD|HC|AC|FL|CRL|NT|AFI|FHR|MI|TIS|TIB|TIC|TI|GN|C|DR|FR|PRF|AP|PI|RI)\s*[=:]?\s*[-+]?[\d.,]/i;
+const HR_UNIT = /\d\s*(cm\/s|mm\/s|m\/s|cm3|cm2|cm|mm|ml|mhz|khz|hz|bpm|db|ms|s|%)\b|\d\s*\/\s*[\d.]|\d\.\d+\s*-\s*\d/i;
+const HR_GA = /\b\d{1,2}\s*w\s*\d{1,2}\s*d\b/i;
+const HR_MACHINE = /^(GE|HEALTHCARE|HEALTH|CARE|MEDICAL|SYSTEMS|VOLUSON|SIGNATURE|LOGIQ|VERSANA|PHILIPS|SIEMENS|SAMSUNG|CANON|TOSHIBA|MINDRAY|FUJIFILM|SONOSITE|ESAOTE|HITACHI|AFFINITI|EPIQ|ACUSON|ARIETTA|APLIO|HS\d+|S\d{1,2}|E\d{1,2}|P\d|EXPERT|CLEARVUE|HD\d*|IU22|WS80A|VIVID)\b/i;
+const HR_PROBE = /^[A-Z]{1,5}\d[A-Z0-9]*(-[A-Z0-9]+)+$/i;
+const HR_SET = /^(PENETRATION|OB|GYN|ABD|GEN|SRI|CRI|FF\d|H\s?I{1,2}|MAP|CHI|HAR|PWR|DEPTH|ZOOM|AVG|PERSIST)\b/i;
+const HR_DATE = /\b\d{1,2}\s?[\/.\-]\s?\d{1,2}\s?[\/.\-]\s?(\d{2}|\d{4})\b|\b(19|20)\d{2}\s?[\/.\-]\s?\d{1,2}\s?[\/.\-]\s?\d{1,2}\b|\b\d{1,2}[\s\-]*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*[\s\-]*(\d{4}|\d{2})\b/i;
+const HR_TIME = /\b\d{1,2}\s?:\s?\d{2}(\s?:\s?\d{2})?\b/;
+const HR_CODE = /^[\[\(]?[A-Z]{0,12}\d[A-Z0-9\-]{3,}[\]\)]?$/i;          // TESTCLINIC99999, SMPL7781203, EXE0412873
+const HR_BRACKET = /[\[\(][A-Z0-9\-]{3,}[\]\)]/i;                           // [X99999]
+const HR_FACWORD = /\b(CLINIC|HOSPITAL|CENTRE|CENTER|MEDICAL|WOMB|HEALTH\s?CARE\s?CENTRE|SURGERY|PRACTICE|POLYCLINIC|DIAGNOSTICS?|MEDICINE|IMAGING|SCAN(S)?|ULTRASOUND|NHS|TRUST|LTD|LLC|INC)\b/i;
+const hrLabel = d => /:\s*$/.test(String(d.text || '').trim()) || (d.keep && /^(ID|DOB|D\.O\.B\.?|ACC|ACCESSION|MRN|NHS|NO\.?|NAME|REF)\.?$/i.test(String(d.text || '').trim()));
+const hrLogo = t => /^(V[OA]LUSON|LUSON|GE|PHILIPS|SIEMENS|SAMSUNG|CANON|MINDRAY|TOSHIBA|LOGIQ)$/i.test(String(t || '').trim());
+const hrMachine = t => HR_MACHINE.test(t) && !/\d{3,}/.test(t);
+function hrClinical(d) {
+  const t = String(d.text || '').trim();
+  if (HR_CLIN.test(t) || HR_GA.test(t) || HR_UNIT.test(t) || HR_PROBE.test(t) || hrMachine(t) || HR_SET.test(t)) return true;
+  if (/^(MI|TIS|TIB|TIH|TIC|T1B|T1S|GN|FR|DR|AP|PRF)$/i.test(t)) return true;          // bare machine-index labels
+  if (/^\d+([.,]\d+)?$/.test(t)) return true;                           // lone numbers (depth, settings values)
+  if (d.keep && /^(MEAS)$/.test(d.cls) && /\d/.test(t)) return true;
+  return false;
+}
+function hrIdentText(t) { t = String(t || '').trim(); return HR_DATE.test(t) || HR_TIME.test(t) || HR_BRACKET.test(t) || (HR_CODE.test(t) && /\d/.test(t) && /[A-Z]/i.test(t) && !HR_PROBE.test(t)); }
+function headerRepair(img, dets) {
+  if (!dets || !dets.length || !img.w || !img.h) return dets;
+  const W = img.w, H = img.h, PX = d => ({x: d.x * W, y: d.y * H, w: d.w * W, h: d.h * H});
+  const ocr = dets.filter(d => d.src === 'ocr' && d.raw && String(d.text || '').trim() && !/^text-like mark$/.test(d.text));
+  if (ocr.length < 2) return dets;
+  const R = d => ({x: d.raw.x * W, y: d.raw.y * H, w: d.raw.w * W, h: d.raw.h * H});
+  const inHeader = d => { const r = R(d), cy = (r.y + r.h / 2) / H; return cy < 0.17 || cy > 0.94 || !!img._screen || !inCone(img, r); };
+  const items = ocr.filter(inHeader);
+  if (items.length < 2) return dets;
+  // lines
+  const sorted = items.slice().sort((a, b) => (R(a).y + R(a).h / 2) - (R(b).y + R(b).h / 2));
+  const lines = [];
+  for (const d of sorted) {
+    const r = R(d), cy = r.y + r.h / 2;
+    const L = lines.find(l => Math.abs(l.cy - cy) < 0.6 * Math.max(l.h, r.h));
+    if (L) { L.ds.push(d); L.cy = (L.cy * (L.ds.length - 1) + cy) / L.ds.length; L.h = Math.max(L.h, r.h); } else lines.push({cy, h: r.h, ds: [d]});
+  }
+  const isSeed = d => (!d.keep && /^(NAME|ID|FACILITY|PERSONAL|TEXT|DATE|TIME)$/.test(d.cls)) || hrIdentText(d.text);
+  const catOf = d => d.cat || (d.cls === 'FACILITY' ? 'clinic' : 'patient');
+  const uidKey = () => 'hr' + (++uid);
+  const mkCover = (x0, y0, x1, y1, cat, text, lh) => {
+    const px = Math.max(3, lh * 0.3), py = Math.max(2, lh * 0.25);
+    x0 = Math.max(0, x0 - px); y0 = Math.max(0, y0 - py); x1 = Math.min(W, x1 + px); y1 = Math.min(H, y1 + py);
+    return {id: ++uid, ow: null, key: uidKey(), src: 'ocr', text, conf: 80, cls: cat === 'clinic' ? 'FACILITY' : 'NAME', keep: false, cat, why: 'header-phrase', user: false,
+      on: catOn(cat), raw: {x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H}, x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H};
+  };
+  const add = [];
+  const runs = [];   // {line, ds, x0, x1, y0, y1, ident}
+  lines.forEach((L, li) => {
+    const ds = L.ds.slice().sort((a, b) => R(a).x - R(b).x);
+    let cur = [];
+    const flush = () => { if (cur.length) runs.push({li, L, ds: cur}); cur = []; };
+    for (const d of ds) {
+      if (cur.length) { const p = R(cur[cur.length - 1]), r = R(d); if (r.x - (p.x + p.w) > 2.2 * Math.max(L.h, r.h)) flush(); }
+      cur.push(d);
+    }
+    flush();
+  });
+  const runBox = rn => { const rs = rn.ds.map(R); return {x0: Math.min(...rs.map(r => r.x)), y0: Math.min(...rs.map(r => r.y)), x1: Math.max(...rs.map(r => r.x + r.w)), y1: Math.max(...rs.map(r => r.y + r.h))}; };
+  // split a run into pieces separated by clinical tokens; each piece is covered whole when it holds an identifier
+  const piecesOf = rn => {
+    const out = []; let cur = [];
+    for (const d of rn.ds) { if (hrClinical(d) || hrLabel(d) || hrLogo(d.text)) { if (cur.length) out.push(cur); cur = []; } else cur.push(d); }   // clinical readouts and field labels ('DOB', 'ID:', 'NHS number:') split a phrase and stay readable
+    if (cur.length) out.push(cur);
+    return out;
+  };
+  const covered = new Set();
+  for (const rn of runs) {
+    rn.pieces = piecesOf(rn);
+    for (const pc of rn.pieces) {
+      const seed = pc.some(isSeed), fac = pc.some(d => HR_FACWORD.test(String(d.text || '')) && !hrClinical(d) && !(hrMachine(String(d.text || ''))));
+      pc.ident = seed || fac;
+      if (!pc.ident) continue;
+      const cats = pc.filter(d => !d.keep && d.cat).map(d => d.cat);
+      const cat = fac && !seed ? 'clinic' : (cats.includes('clinic') && !cats.includes('patient') ? 'clinic' : (cats[0] || 'patient'));
+      const rs = pc.map(R), lh = rn.L.h;
+      add.push(mkCover(Math.min(...rs.map(r => r.x)), Math.min(...rs.map(r => r.y)), Math.max(...rs.map(r => r.x + r.w)), Math.max(...rs.map(r => r.y + r.h)), cat, pc.map(d => d.text).join(' '), lh));
+      pc.forEach(d => covered.add(d)); pc.cat = cat;
+    }
+  }
+  // stacked continuation: a run on the next header line, overlapping a covered identity piece horizontally, joins it when it is
+  // short text / a code and holds no clinical readout (the site code under the patient name, a second line of a clinic block)
+  for (const rn of runs) for (const pc of rn.pieces) {
+    if (pc.ident || !pc.length || pc.some(hrClinical)) continue;
+    const rs = pc.map(R), b = {x0: Math.min(...rs.map(r => r.x)), y0: Math.min(...rs.map(r => r.y)), x1: Math.max(...rs.map(r => r.x + r.w)), y1: Math.max(...rs.map(r => r.y + r.h))};
+    if (pc.every(d => hrMachine(String(d.text || '').trim())) ) continue;
+    if (!pc.some(d => /\d/.test(String(d.text || '')) || HR_BRACKET.test(String(d.text || '')))) continue;
+    for (const up of runs) {
+      if (up.li === rn.li) continue;
+      const gapY = b.y0 - (up.L.cy + up.L.h / 2);
+      if (gapY < -0.3 * rn.L.h || Math.abs(rn.L.cy - up.L.cy) > 2.2 * Math.max(rn.L.h, up.L.h)) continue;
+      for (const q of up.pieces) {
+        if (!q.ident) continue;
+        const qs = q.map(R), qx0 = Math.min(...qs.map(r => r.x)), qx1 = Math.max(...qs.map(r => r.x + r.w));
+        const ov = Math.min(b.x1, qx1) - Math.max(b.x0, qx0);
+        if (ov < 0.3 * Math.min(b.x1 - b.x0, qx1 - qx0)) continue;
+        // manufacturer text directly under a name (e.g. 'GE HealthCare') stays readable unless the piece is a code
+        const code = pc.some(d => hrIdentText(d.text));
+        const leftOfCode = pc.filter(d => !hrMachine(String(d.text || '').trim()));
+        if (!leftOfCode.length) continue;
+        const ls = leftOfCode.map(R);
+        add.push(mkCover(Math.min(...ls.map(r => r.x)), Math.min(...ls.map(r => r.y)), Math.max(...ls.map(r => r.x + r.w)), Math.max(...ls.map(r => r.y + r.h)), q.cat || 'patient', leftOfCode.map(d => d.text).join(' '), rn.L.h));
+        pc.ident = true; q.stacked = true;
+        break;
+      }
+      if (pc.ident) break;
+    }
+  }
+  // top-left identity block with no seed at all: the first header line's left-most run of plain words (patient name), when the
+  // line has other header content to its right and the run is not a manufacturer / clinical label
+  const topLines = runs.filter(rn => rn.L.cy < 0.08 * H);
+  const topCy = topLines.length ? Math.min(...topLines.map(rn => rn.L.cy)) : 0;
+  const top = topLines.filter(rn => rn.L.cy - topCy < 0.6 * rn.L.h).sort((a, b) => runBox(a).x0 - runBox(b).x0)[0];
+  if (top && !img._screen) {
+    const pcs = top.pieces; const pc = pcs[0];
+    if (pc && pc.length && !pc.ident && runs.filter(rn => rn.li === top.li).length >= 2) {
+      const txt = pc.map(d => String(d.text || '')).join(' ');
+      if (/^[A-Za-z][A-Za-z ,.'\-]+$/.test(txt) && !pc.some(hrClinical) && !HR_FACWORD.test(txt) && !pc.some(d => hrLogo(d.text))) {
+        const rs = pc.map(R);
+        add.push(mkCover(Math.min(...rs.map(r => r.x)), Math.min(...rs.map(r => r.y)), Math.max(...rs.map(r => r.x + r.w)), Math.max(...rs.map(r => r.y + r.h)), 'patient', txt, top.L.h));
+      }
+    }
+  }
+  if (!add.length) return dets;
+  // a kept detection that sits inside a new cover must not veto it later; kept flags only matter for display, masks use d.on
+  return [...dets, ...add];
+}
+
+// ANO-50: an unread mark right after a kept machine index label ('MI', 'TIs', 'TIb', 'TIc') is that index's value: keep it readable
+function keepIndexValues(img, dets) {
+  const W = img.w, H = img.h, P = d => ({x: d.x * W, y: d.y * H, w: d.w * W, h: d.h * H});
+  const lab = dets.filter(d => d.keep && /^(MI|TIS|TIB|TIH|TIC|TI)\b/i.test(String(d.text || '').trim()));   // 'TIb' is often read 'Tih'
+  if (!lab.length) return dets;
+  for (const m of dets) {
+    if (m.keep || m.cls !== 'MARK' || m.user) continue;
+    const M = P(m);
+    for (const l of lab) {
+      const L = P(l), lh = Math.max(L.h, m.raw ? m.raw.h * H : M.h);
+      const sameLine = Math.min(L.y + L.h, M.y + M.h) - Math.max(L.y, M.y) > 0.4 * Math.min(L.h, M.h);
+      const gap = M.x - (L.x + L.w);
+      if (sameLine && gap > -0.3 * lh && gap < 3.2 * lh && M.w < 3.5 * lh) { m.on = false; m.keep = true; m.why = 'index-value'; break; }
+    }
+  }
+  return dets;
+}
 // ---------- output rendering (the only thing that is ever saved) ----------
 function renderOutput(img, maxSide) {   // maxSide: optional cheap, downscaled stand-in for instant previews
   const L = layoutOf(img), f = maxSide ? Math.min(1, maxSide / Math.max(img.w, img.h)) : 1, W = Math.max(1, Math.round(img.w * f)), H = Math.max(1, Math.round(img.h * f));
@@ -2553,10 +2710,60 @@ function renderOutput(img, maxSide) {   // maxSide: optional cheap, downscaled s
     px.fillStyle = '#000'; px.fillRect(0, 0, A.W, A.H); px.drawImage(out, A.ox, A.oy); out = p; padX = A.ox; padY = A.oy;
   }
   const wmMap = (rx, ry, rw, rh) => ({x: rx * W + ox + padX, y: ry * H + oy + padY, w: rw * W, h: rh * H});   // v12
-  drawWatermark(out, {rects: wmRects(img, wmMap)}); return out;
+  drawWatermark(out, {rects: wmRects(img, wmMap)}); drawBrandWatermark(out, brandAvoid(img)); return out;
+}
+// ANO-50: ONE faint "justremovenames.com" mark on every anonymised output, replacing the old bright user watermark when that was set to the brand.
+// Drawn straight onto the finished output canvas (no extra full-size canvas, so iOS Safari memory stays as before), after redaction and before encoding.
+// It picks the quietest bottom corner (bottom-right preferred, then bottom-left) so it never sits on measurements, labels or the header,
+// and adapts the ink to the brightness there so it stays faint but readable on dark scans and light documents.
+const BRAND_WM = 'justremovenames.com';
+const isBrandWmText = t => /^just ?remove ?names?( ?\.? ?com)?$/.test(String(t || '').toLowerCase().replace(/[^a-z. ]/g, '').trim()) || /^justremovenames?(com)?$/.test(String(t || '').toLowerCase().replace(/[^a-z]/g, ''));
+function brandSpotScore(x, sx, sy, sw, sh) {
+  try {
+    const d = x.getImageData(sx, sy, sw, sh).data; let sum = 0, sum2 = 0, ink = 0; const n = d.length / 4;
+    for (let i = 0; i < d.length; i += 4) { const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += l; sum2 += l * l; }
+    const mean = sum / n, sd = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    for (let i = 0; i < d.length; i += 4) { const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; if (Math.abs(l - mean) > 45) ink++; }
+    return {busy: sd + 120 * (ink / n), lum: mean};
+  } catch (e) { return {busy: 0, lum: 0}; }
+}
+function drawBrandWatermark(c, avoid) {
+  try {
+    const W = c.width, H = c.height, x = c.getContext('2d'); if (!x || W < 40 || H < 24) return;
+    const m = Math.min(W, H), fs = Math.round(Math.max(11, Math.min(28, m * 0.024))), pad = Math.round(Math.max(10, m * 0.022));
+    x.save();
+    x.font = "600 " + fs + "px 'Nunito Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+    try { if ('letterSpacing' in x) x.letterSpacing = (fs * 0.02).toFixed(2) + 'px'; } catch {}
+    x.textBaseline = 'alphabetic';
+    const tw = Math.min(W - 2 * pad, x.measureText(BRAND_WM).width), sh = Math.ceil(fs * 1.6), sw = Math.ceil(tw + fs);
+    const cands = [
+      {side: 'r', sx: Math.max(0, W - pad - sw + Math.round(fs * 0.5)), sy: Math.max(0, H - pad - sh + Math.round(fs * 0.3))},
+      {side: 'l', sx: Math.max(0, pad - Math.round(fs * 0.5)), sy: Math.max(0, H - pad - sh + Math.round(fs * 0.3))}
+    ];
+    for (const k of cands) {
+      k.sw = Math.min(sw, W - k.sx); k.sh = Math.min(sh, H - k.sy);
+      const sc = brandSpotScore(x, k.sx, k.sy, Math.max(1, k.sw), Math.max(1, k.sh)); k.busy = sc.busy; k.lum = sc.lum;
+      const box = {x: k.sx / W, y: k.sy / H, w: k.sw / W, h: k.sh / H};
+      if (avoid && avoid.some(r => overlap(r, box) > 0)) k.busy += 1000;   // never on a kept measurement / label box or the user's own watermark
+    }
+    const pick = cands[1].busy + 6 < cands[0].busy ? cands[1] : cands[0];   // bottom-right unless it is clearly busier
+    const light = pick.lum >= 140;
+    x.shadowColor = light ? 'rgba(255,255,255,0.30)' : 'rgba(0,0,0,0.35)'; x.shadowBlur = Math.max(1, fs * 0.10); x.shadowOffsetY = Math.max(0.5, fs * 0.03);
+    x.fillStyle = light ? 'rgba(10,10,10,0.22)' : 'rgba(255,255,255,0.28)';
+    if (pick.side === 'r') { x.textAlign = 'right'; x.fillText(BRAND_WM, W - pad, H - pad, W - 2 * pad); }
+    else { x.textAlign = 'left'; x.fillText(BRAND_WM, pad, H - pad, W - 2 * pad); }
+    x.restore();
+    c._brandWm = {side: pick.side, light};
+  } catch (e) { try { c.getContext('2d').restore(); } catch {} }
+}
+function brandAvoid(img, map) {
+  const out = [];
+  try { for (const d of img.dets || []) if (d.keep || !d.on) out.push({x: d.x, y: d.y, w: d.w, h: d.h}); } catch (e) {}
+  try { const lw = window.__lastWm; if (lw && settings.wm && settings.wm.on && !isBrandWmText(settings.wm.text)) out.push({x: lw.x / lw.W, y: lw.y / lw.H, w: lw.w / lw.W, h: lw.h / lw.H}); } catch (e) {}
+  return out;
 }
 function drawWatermark(c, info) {   // v12: placed away from text and busy pixels, and softer
-  const wm = settings.wm; if (!wm.on || !wm.text.trim()) return;
+  const wm = settings.wm; if (!wm.on || !wm.text.trim() || isBrandWmText(wm.text)) return;   // ANO-50: the brand text is drawn once, faint, by drawBrandWatermark
   const x = c.getContext('2d'), fs = Math.max(10, Math.round(c.width * wm.size / 100)), m = Math.round(fs * 0.6);
   x.save(); x.font = `500 ${fs}px Inter,-apple-system,BlinkMacSystemFont,SF Pro Text,Segoe UI,Roboto,Helvetica,Arial,sans-serif`;
   x.textBaseline = 'alphabetic'; const tw = x.measureText(wm.text).width;
@@ -3359,6 +3566,7 @@ function paintVideoFrame(ctx, src, img, o) {   // the only pixels that ever reac
   if (img.ann && img.ann.length) { const k = o.cw / o.sw; drawAnn(ctx, img, k, o.cx - c.x * img.w * k, o.cy - c.y * img.h * k); }
   const wmMap = (rx, ry, rw, rh) => ({x: o.cx + (rx - c.x) / c.w * o.cw, y: o.cy + (ry - c.y) / c.h * o.ch, w: rw / c.w * o.cw, h: rh / c.h * o.ch});
   drawWatermark(ctx.canvas, {rects: wmRects(img, wmMap), cacheKey: [o.W, o.H, settings.wm.text, settings.wm.size, JSON.stringify(maskRects(img))].join('|'), cache: img._wmPick, store: v => { img._wmPick = v; }});
+  drawBrandWatermark(ctx.canvas, brandAvoid(img));   // ANO-50: same faint mark on video / GIF frames
 }
 async function pickAvc(W, H, bitrate) {
   if (window.__forceRecorder || typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
