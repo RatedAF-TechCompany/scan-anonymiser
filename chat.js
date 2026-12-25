@@ -313,6 +313,7 @@ function summary(r) {
   }
   const what = nv === n ? plural(n, 'video') : (nv || np) ? plural(n, 'file') : plural(n, 'scan');
   if (r.allText) return n + ' ' + what + ' cleaned. All text is blacked out, including labels and measurements. Check ' + (n === 1 ? 'it' : 'each one') + ' before you share.';   // v20
+  if (r.allZeroCovered) return 'No names, IDs or dates were detected on ' + (n === 1 ? 'this ' + what : 'these ' + what) + '. Check carefully and tap Edit to cover anything by hand.';
   return n + ' ' + what + ' cleaned. Names, IDs and dates are covered; measurements stay. Check ' + (n === 1 ? 'it' : 'each one') + ' before you share.';
 }
 function reply(out, imgs, errs, allT) {
@@ -320,6 +321,7 @@ function reply(out, imgs, errs, allT) {
   const b = el('div', 'c-bub c-in'); row.appendChild(b);
   const hardFailed = imgs.map((im, i) => (im.ocr === 'failed' || (im.ocrFailed && !im.dets.some(d => d.on))) ? i + 1 : 0).filter(Boolean);
   const softFailed = imgs.map((im, i) => (im.ocrFailed && im.ocr !== 'failed' && im.dets.some(d => d.on)) ? i + 1 : 0).filter(Boolean);
+  const zeroCovered = imgs.map((im, i) => (im.ocr === 'done' && !im.ocrFailed && !im.dets.some(d => d.on)) ? i + 1 : 0).filter(Boolean);
   if (!out || !out.files.length) {
     const msg = hardFailed.length
       ? "I couldn't run the text reader on " + (hardFailed.length === 1 ? 'that scan' : 'those scans') + ', so nothing was redacted and no files were returned. Refresh the page and try again, or tap Edit to cover names by hand.'
@@ -334,11 +336,13 @@ function reply(out, imgs, errs, allT) {
     meta.appendChild(el('span', '', hhmm())); b.appendChild(meta);
     logEl.appendChild(row); scrollEnd(true); return;
   }
-  const r = {row, bub: b, files: out.files, pdfSessions: out.pdfSessions || [], sig: out.sig, urls: [], editable: true, link: null, busy: false, allText: !!allT};
+  const allZeroCovered = imgs.length > 0 && !(out.pdfSessions && out.pdfSessions.length) && zeroCovered.length === imgs.length - hardFailed.length && zeroCovered.length > 0;
+  const r = {row, bub: b, files: out.files, pdfSessions: out.pdfSessions || [], sig: out.sig, urls: [], editable: true, link: null, busy: false, allText: !!allT, allZeroCovered};
   r.grid = el('div'); b.appendChild(r.grid);
   r.txt = el('p', 'c-txt'); b.appendChild(r.txt);
   if (hardFailed.length) b.appendChild(el('p', 'c-note', esc("I couldn't redact " + (hardFailed.length === 1 ? 'scan ' + hardFailed[0] : 'scans ' + hardFailed.join(', ')) + ', so ' + (hardFailed.length === 1 ? 'it was' : 'they were') + ' left out instead of returned unredacted. Tap Edit to cover them by hand.')));
   if (softFailed.length) b.appendChild(el('p', 'c-note', esc("The text reader couldn't run on " + (softFailed.length === 1 ? 'scan ' + softFailed[0] : 'scans ' + softFailed.join(', ')) + ', so the simpler bright-mark detector was used. Check carefully before you share.')));
+  if (zeroCovered.length && !allZeroCovered) b.appendChild(el('p', 'c-note', esc("No names, IDs or dates were detected on " + (zeroCovered.length === 1 ? 'scan ' + zeroCovered[0] : 'scans ' + zeroCovered.join(', ')) + '. Check carefully or tap Edit to cover anything by hand.')));
   errs.forEach(e => b.appendChild(el('p', 'c-note', esc(e))));
   const meta = el('div', 'c-meta');
   r.edit = el('button', 'c-edit', ic('i-pencil') + '<span>Edit</span>'); r.edit.type = 'button'; r.edit.setAttribute('aria-label', 'Edit these scans');

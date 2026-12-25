@@ -1894,10 +1894,18 @@ async function analyseImage(img, opts) {
     finally { releaseCanvas(c); }
   }
 }
+async function canvasToPngBytes(c) {
+  const blob = await new Promise(res => { try { c.toBlob(b => res(b), 'image/png'); } catch { res(null); } });
+  if (blob) return new Uint8Array(await blob.arrayBuffer());
+  const url = c.toDataURL('image/png'), bin = atob(url.split(',')[1] || ''), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
 async function prepForOcr(img, mode, T, forceMain) {
   const maxSide = img.vid ? (isIOS ? 2400 : 3200) : (isIOS ? 2000 : 2600);
-  const scale = img.vid ? Math.min(3, Math.max(2, maxSide / Math.max(img.w, img.h))) : Math.min(3, Math.max(1, maxSide / Math.max(img.w, img.h)));   // v6.1: video text is small: 2-3x
-  const W = Math.round(img.w * scale), H = Math.round(img.h * scale);
+  const longSide = Math.max(1, img.w, img.h);
+  const scale = img.vid ? Math.min(3, Math.max(2, maxSide / longSide)) : Math.min(3, maxSide / longSide);
+  const W = Math.max(1, Math.round(img.w * scale)), H = Math.max(1, Math.round(img.h * scale));
   if (!forceMain && !pwBroken) {
     try {
       const bm = await createImageBitmap(img.canvas);
@@ -1905,9 +1913,13 @@ async function prepForOcr(img, mode, T, forceMain) {
       return {src: r.blob, scale, tempCanvas: null};
     } catch (e) {}
   }
-  const {c, x} = scaledCanvas(img.canvas, W, H, true), id = x.getImageData(0, 0, W, H);
-  PixelCore.thresholdForOcr(id.data, mode, T, W, H); x.putImageData(id, 0, 0);
-  return {src: c, scale, tempCanvas: c};
+  const {c, x} = scaledCanvas(img.canvas, W, H, true);
+  try {
+    const id = x.getImageData(0, 0, W, H);
+    PixelCore.thresholdForOcr(id.data, mode, T, W, H); x.putImageData(id, 0, 0);
+    const bytes = await canvasToPngBytes(c);
+    return {src: bytes, scale, tempCanvas: null};
+  } finally { releaseCanvas(c); }
 }
 async function toJpeg(canvas) {
   // Re-encoding from canvas pixels: no EXIF/XMP/ICC/DICOM data survives.
@@ -2082,13 +2094,14 @@ async function readWords(t, passes, onPass, prog) {
   if (!t.vid && !t._screen && t.canvas && t.w >= 160 && t.h >= 160) {
     const sh = Math.max(24, Math.round(t.h * 0.14));
     const strips = [[0, sh], [Math.max(0, t.h - sh), t.h - Math.max(0, t.h - sh)]];
-    const maxW = isIOS ? 3000 : 3400;
-    const sc = Math.min(4, Math.max(1.5, maxW / t.w));
+    const maxW = isIOS ? 2800 : 3400;
+    const sc = Math.min(4, maxW / Math.max(1, t.w));
     let added = false;
     for (const [y0, bh0] of strips) {
       if (bh0 < 16) continue;
       const cw = Math.max(16, Math.round(t.w * sc)), ch = Math.max(16, Math.round(bh0 * sc));
       const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+      let stripBytes = null;
       try {
         const cx = c.getContext('2d', {willReadFrequently: true});
         cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
@@ -2099,7 +2112,12 @@ async function readWords(t, passes, onPass, prog) {
         if (!hasInk) continue;
         PixelCore.thresholdForOcr(d, 'adapt', 16, cw, ch);
         cx.putImageData(id, 0, 0);
-        const {data} = await w.recognize(c);
+        stripBytes = await canvasToPngBytes(c);
+      } catch (stripErr) { console.error(stripErr); }
+      finally { releaseCanvas(c); }
+      if (!stripBytes) continue;
+      try {
+        const {data} = await w.recognize(stripBytes);
         for (const wd of (data && data.words) || []) {
           const tx = (wd.text || '').trim(), alnum = (tx.match(/[A-Za-z0-9]/g) || []).length;
           if (!alnum) continue;
@@ -2117,7 +2135,6 @@ async function readWords(t, passes, onPass, prog) {
           words.push(r); added = true;
         }
       } catch (stripErr) { console.error(stripErr); }
-      finally { releaseCanvas(c); }
     }
     if (added && onPass) onPass(passes.length - 1, passes.length, dedupeWords(words), dedupeWords(weak));
   }
@@ -2314,7 +2331,22 @@ async function findText(img) {
       img.progress = 0.12 + 0.88 * (k + 1) / n; live(img);
     }, {img, base: 0.12, span: 0.88});
     wordCount = Math.max(wordCount, res.words.length + res.weak.length);
-    if (wordCount === 0 && heurAll.length > 0) throw new Error('Text reader returned no words');
+    if (wordCount === 0) {
+      let hasHeaderInk = heurAll.length > 0;
+      if (!hasHeaderInk && img.canvas && img.w >= 80 && img.h >= 80) {
+        try {
+          const sw = Math.min(240, img.w), sh = Math.max(16, Math.round(img.h * 0.16 * (sw / img.w)));
+          const tc = scaledCanvas(img.canvas, sw, Math.max(1, Math.round(img.h * (sw / img.w))));
+          try {
+            const topD = tc.x.getImageData(0, 0, sw, sh).data;
+            let bright = 0;
+            for (let i = 0; i < topD.length; i += 4) if (Math.max(topD[i], topD[i+1], topD[i+2]) > 95) bright++;
+            if (bright >= 12) hasHeaderInk = true;
+          } finally { releaseCanvas(tc.c); }
+        } catch {}
+      }
+      if (hasHeaderInk) throw new Error('Text reader returned no words');
+    }
     if (heur.length && spans) { try { await verifyMarks(img, heur, spans); img.dets = buildDets(img, spans, heur); firstBoxes(img); live(img); } catch (e) { console.error(e); } }
   } catch (e) { ocrError = e; }
   if (ocrError) {
@@ -2810,7 +2842,8 @@ function drawBrandWatermark(c, avoid) {
     const tw = Math.min(W - 2 * pad, x.measureText(BRAND_WM).width), sh = Math.ceil(fs * 1.6), sw = Math.ceil(tw + fs);
     const cands = [
       {side: 'r', sx: Math.max(0, W - pad - sw + Math.round(fs * 0.5)), sy: Math.max(0, H - pad - sh + Math.round(fs * 0.3))},
-      {side: 'l', sx: Math.max(0, pad - Math.round(fs * 0.5)), sy: Math.max(0, H - pad - sh + Math.round(fs * 0.3))}
+      {side: 'l', sx: Math.max(0, pad - Math.round(fs * 0.5)), sy: Math.max(0, H - pad - sh + Math.round(fs * 0.3))},
+      {side: 'c', sx: Math.max(0, Math.round((W - sw) / 2)), sy: Math.max(0, H - pad - sh + Math.round(fs * 0.3))}
     ];
     for (const k of cands) {
       k.sw = Math.min(sw, W - k.sx); k.sh = Math.min(sh, H - k.sy);
@@ -2818,11 +2851,13 @@ function drawBrandWatermark(c, avoid) {
       const box = {x: k.sx / W, y: k.sy / H, w: k.sw / W, h: k.sh / H};
       if (avoid && avoid.some(r => overlap(r, box) > 0)) k.busy += 1000;   // never on a kept measurement / label box or the user's own watermark
     }
-    const pick = cands[1].busy + 6 < cands[0].busy ? cands[1] : cands[0];   // bottom-right unless it is clearly busier
+    let pick = cands[1].busy + 6 < cands[0].busy ? cands[1] : cands[0];   // bottom-right unless bottom-left is clearly quieter
+    if (pick.busy > 25 && cands[2].busy + 6 < pick.busy) pick = cands[2]; // bottom-center fallback if both corners have text/calipers
     const light = pick.lum >= 140;
     x.shadowColor = light ? 'rgba(255,255,255,0.30)' : 'rgba(0,0,0,0.35)'; x.shadowBlur = Math.max(1, fs * 0.10); x.shadowOffsetY = Math.max(0.5, fs * 0.03);
     x.fillStyle = light ? 'rgba(10,10,10,0.22)' : 'rgba(255,255,255,0.28)';
     if (pick.side === 'r') { x.textAlign = 'right'; x.fillText(BRAND_WM, W - pad, H - pad, W - 2 * pad); }
+    else if (pick.side === 'c') { x.textAlign = 'center'; x.fillText(BRAND_WM, Math.round(W / 2), H - pad, W - 2 * pad); }
     else { x.textAlign = 'left'; x.fillText(BRAND_WM, pad, H - pad, W - 2 * pad); }
     x.restore();
     c._brandWm = {side: pick.side, light};
@@ -3893,7 +3928,7 @@ window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, qu
   encodeGif, autoCropRect, applyAutoCrop, undo: () => $('bUndo').click(), hist, setMode, showOut, toggleDet, addBoxSynced, removeBoxSynced, setBlank, matchDet, wmPick, drawWatermark, sniffKind, filesFromEntries, decodeFile, spansFor, buildDets};
 // v7: offline app. The service worker only caches this folder's own files (see sw.js).
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !window.__noSW) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', {scope: './'}).then(r => { window.__swReg = r; }, e => { window.__swErr = String(e && e.message || e); }); });
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', {scope: './', updateViaCache: 'none'}).then(r => { window.__swReg = r; try { r.update().catch(() => {}); } catch {} }, e => { window.__swErr = String(e && e.message || e); }); });
 }
 })();
 </script>
