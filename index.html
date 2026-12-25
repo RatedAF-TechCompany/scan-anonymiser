@@ -1244,8 +1244,8 @@ input.c-pill:focus-visible{outline:none}
       <div class="c-comp">
         <div class="c-tray" id="cTray" hidden><div class="c-tray-in" id="cTrayIn" role="list" aria-label="Scans ready to send"></div></div>
         <input type="text" class="c-pill" id="cPill" placeholder="Add scans or paste a link…" aria-label="Add scans or paste a link" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">
-        <span class="c-chip"><svg class="ci" aria-hidden="true"><use href="#i-file"/></svg>Images, video &amp; DICOM</span>
-        <input id="cFile" type="file" multiple accept="image/*,video/*,.mp4,.m4v,.mov,.webm,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
+        <span class="c-chip"><svg class="ci" aria-hidden="true"><use href="#i-file"/></svg>Images, PDF, video &amp; DICOM</span>
+        <input id="cFile" type="file" multiple accept="image/*,video/*,.pdf,application/pdf,.mp4,.m4v,.mov,.webm,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
       </div>
       <button type="button" class="c-round c-send" id="cSend" aria-label="Send" title="Send" disabled><svg class="ci" aria-hidden="true"><use href="#i-send"/></svg></button>
     </div>
@@ -1258,7 +1258,7 @@ input.c-pill:focus-visible{outline:none}
 <a class="lb-badge" href="https://launchbuck.com/p/justremovenames" target="_blank" rel="noopener noreferrer">
   <img src="https://launchbuck.com/badges/card-light.png" alt="JustRemoveNames — Featured on LaunchBuck" width="190" height="58" />
 </a>
-  <div class="c-drop" id="cDrop" hidden aria-hidden="true"><span class="c-drop-ico"><svg class="ci" aria-hidden="true"><use href="#i-plus"/></svg></span><span class="c-drop-t">Drop to add scans</span><span class="c-drop-s">Images, videos and DICOMs go into the chat bar, ready to send.</span></div>
+  <div class="c-drop" id="cDrop" hidden aria-hidden="true"><span class="c-drop-ico"><svg class="ci" aria-hidden="true"><use href="#i-plus"/></svg></span><span class="c-drop-t">Drop to add scans</span><span class="c-drop-s">Images, PDFs, videos and DICOMs go into the chat bar, ready to send.</span></div>
   <div class="c-toast" id="cToast" role="status" aria-live="polite"></div>
 </div>
 
@@ -1329,7 +1329,7 @@ input.c-pill:focus-visible{outline:none}
     <span class="dz-title">Drop your scans here</span>
     <span class="dz-or" aria-hidden="true">Choose files</span>
     <span class="dz-fmt" aria-hidden="true">JPG <i>/</i> PNG <i>/</i> HEIC <i>/</i> MP4 <i>/</i> MOV <i>/</i> DICOM</span>
-    <input id="file" type="file" multiple accept="image/*,video/*,.mp4,.m4v,.mov,.webm,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
+    <input id="file" type="file" multiple accept="image/*,video/*,.pdf,application/pdf,.mp4,.m4v,.mov,.webm,.dcm,.dicom,.heic,.heif,application/dicom" hidden>
   </div>
   <div id="dropErr" role="alert" aria-live="assertive" hidden></div>
   <div class="group">
@@ -2077,6 +2077,50 @@ async function readWords(t, passes, onPass, prog) {
     }
     if (onPass) onPass(k, passes.length, dedupeWords(words), dedupeWords(weak));
   }
+  // High-res adaptive-contrast header & footer strip pass for dark ultrasound frames:
+  // catches dim (luma 75-155) and tiny (8-12px) GE Voluson headers and bottom clinic watermarks that full-frame bright/grey passes miss, especially on iOS Safari.
+  if (!t.vid && !t._screen && t.canvas && t.w >= 160 && t.h >= 160) {
+    const sh = Math.max(24, Math.round(t.h * 0.14));
+    const strips = [[0, sh], [Math.max(0, t.h - sh), t.h - Math.max(0, t.h - sh)]];
+    const maxW = isIOS ? 3000 : 3400;
+    const sc = Math.min(4, Math.max(1.5, maxW / t.w));
+    let added = false;
+    for (const [y0, bh0] of strips) {
+      if (bh0 < 16) continue;
+      const cw = Math.max(16, Math.round(t.w * sc)), ch = Math.max(16, Math.round(bh0 * sc));
+      const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+      try {
+        const cx = c.getContext('2d', {willReadFrequently: true});
+        cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+        cx.drawImage(t.canvas, 0, y0, t.w, bh0, 0, 0, cw, ch);
+        const id = cx.getImageData(0, 0, cw, ch), d = id.data;
+        let hasInk = false;
+        for (let i = 0; i < d.length; i += 64) { if (Math.max(d[i], d[i+1], d[i+2]) > 65) { hasInk = true; break; } }
+        if (!hasInk) continue;
+        PixelCore.thresholdForOcr(d, 'adapt', 16, cw, ch);
+        cx.putImageData(id, 0, 0);
+        const {data} = await w.recognize(c);
+        for (const wd of (data && data.words) || []) {
+          const tx = (wd.text || '').trim(), alnum = (tx.match(/[A-Za-z0-9]/g) || []).length;
+          if (!alnum) continue;
+          const b = wd.bbox, bw = (b.x1 - b.x0) / sc, bh = (b.y1 - b.y0) / sc;
+          if (bh > t.h * 0.2 || bw > t.w * 0.9 || bh < 3) continue;
+          const r = {x: b.x0 / sc, y: y0 + b.y0 / sc, w: bw, h: bh, text: tx, conf: Math.round(wd.confidence), src: 'ocr'};
+          if (wd.confidence < minConf || (alnum === 1 && wd.confidence < 75)) {
+            if (wd.confidence >= (t.safe ? 10 : 25) && alnum >= (t.safe ? 2 : 3)) { weak.push(r); added = true; }
+            continue;
+          }
+          if (inCone(t, r) && (sens === 'high' ? (wd.confidence < 30 || alnum < 3) && wd.confidence < 65 : wd.confidence < 80 || alnum < 2)) {
+            if (wd.confidence >= 30 && alnum >= 3) { weak.push(r); added = true; }
+            continue;
+          }
+          words.push(r); added = true;
+        }
+      } catch (stripErr) { console.error(stripErr); }
+      finally { releaseCanvas(c); }
+    }
+    if (added && onPass) onPass(passes.length - 1, passes.length, dedupeWords(words), dedupeWords(weak));
+  }
   ocrCtx = null;
   return {words: dedupeWords(words), weak: dedupeWords(weak)};
 }
@@ -2554,22 +2598,34 @@ function mergeBoxes(list) {
 const HR_CLIN = /^(GA|EDD|EDC|LMP|EFW|BPD|HC|AC|FL|CRL|NT|AFI|FHR|MI|TIS|TIB|TIC|TI|GN|C|DR|FR|PRF|AP|PI|RI)\s*[=:]?\s*[-+]?[\d.,]/i;
 const HR_UNIT = /\d\s*(cm\/s|mm\/s|m\/s|cm3|cm2|cm|mm|ml|mhz|khz|hz|bpm|db|ms|s|%)\b|\d\s*\/\s*[\d.]|\d\.\d+\s*-\s*\d/i;
 const HR_GA = /\b\d{1,2}\s*w\s*\d{1,2}\s*d\b/i;
-const HR_MACHINE = /^(GE|HEALTHCARE|HEALTH|CARE|MEDICAL|SYSTEMS|VOLUSON|SIGNATURE|LOGIQ|VERSANA|PHILIPS|SIEMENS|SAMSUNG|CANON|TOSHIBA|MINDRAY|FUJIFILM|SONOSITE|ESAOTE|HITACHI|AFFINITI|EPIQ|ACUSON|ARIETTA|APLIO|HS\d+|S\d{1,2}|E\d{1,2}|P\d|EXPERT|CLEARVUE|HD\d*|IU22|WS80A|VIVID)\b/i;
-const HR_PROBE = /^[A-Z]{1,5}\d[A-Z0-9]*(-[A-Z0-9]+)+$/i;
+const HR_MAKER = /^(GE|VOLUSON|SIGNATURE|LOGIQ|VERSANA|PHILIPS|SIEMENS|SAMSUNG|CANON|TOSHIBA|MINDRAY|FUJIFILM|SONOSITE|ESAOTE|HITACHI|AFFINITI|EPIQ|ACUSON|ARIETTA|APLIO|HS\d+|S\d{1,2}|E\d{1,2}|P\d|EXPERT|CLEARVUE|HD\d*|IU22|WS80A|VIVID|HEALTHINEERS)\b/i;
+const HR_CORP = /^(HEALTHCARE|HEALTH|CARE|MEDICAL|SYSTEMS)$/i;
+const HR_PROBE = /^(?!.*\d{4})(?!.*-\d{2}-\d{2}-\d{2})(?:[A-Z]{1,4}\d{1,2}[A-Z]?|\d{1,2}[A-Z]{1,3})(?:-[A-Z0-9]{1,4}){1,2}$/i;
 const HR_SET = /^(PENETRATION|OB|GYN|ABD|GEN|SRI|CRI|FF\d|H\s?I{1,2}|MAP|CHI|HAR|PWR|DEPTH|ZOOM|AVG|PERSIST)\b/i;
 const HR_DATE = /\b\d{1,2}\s?[\/.\-]\s?\d{1,2}\s?[\/.\-]\s?(\d{2}|\d{4})\b|\b(19|20)\d{2}\s?[\/.\-]\s?\d{1,2}\s?[\/.\-]\s?\d{1,2}\b|\b\d{1,2}[\s\-]*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*[\s\-]*(\d{4}|\d{2})\b/i;
 const HR_TIME = /\b\d{1,2}\s?:\s?\d{2}(\s?:\s?\d{2})?\b/;
-const HR_CODE = /^[\[\(]?[A-Z]{0,12}\d[A-Z0-9\-]{3,}[\]\)]?$/i;          // TESTCLINIC99999, SMPL7781203, EXE0412873
+const HR_CODE = /^[\[\(]?[A-Z]{0,12}\d[A-Z0-9\-]{3,}[\]\)]?$/i;          // TESTCLINIC99999, SMPL7781203, EXE0412873, VSX805743-26-12-23-5
 const HR_BRACKET = /[\[\(][A-Z0-9\-]{3,}[\]\)]/i;                           // [X99999]
 const HR_FACWORD = /\b(CLINIC|HOSPITAL|CENTRE|CENTER|MEDICAL|WOMB|HEALTH\s?CARE\s?CENTRE|SURGERY|PRACTICE|POLYCLINIC|DIAGNOSTICS?|MEDICINE|IMAGING|SCAN(S)?|ULTRASOUND|NHS|TRUST|LTD|LLC|INC)\b/i;
+const HR_CAMEL_FAC = /(?:^|[a-z])(?:Clinic|Hospital|Centre|Center|Health|Maternity|Womb|Imaging|Ultrasound|Diagnostics?|Medical|Midwife|Scan(?:s)?)(?:[A-Z]|$)|(?:Mother|Baby|Window|Family|Women|Fetal|Prenatal|Private|London|Care|Scan)[A-Za-z]*(?:Clinic|Hospital|Centre|Center|Health|Womb|Scan|Ultrasound|Imaging|Medical)/;
+const HR_STANDALONE_GENERIC = /^(HEALTH|HEALTHCARE|MEDICAL|ULTRASOUND|SCAN|SCANS|IMAGING|CARE|SYSTEMS|CLINIC|HOSPITAL)$/i;
 const hrLabel = d => /:\s*$/.test(String(d.text || '').trim()) || (d.keep && /^(ID|DOB|D\.O\.B\.?|ACC|ACCESSION|MRN|NHS|NO\.?|NAME|REF)\.?$/i.test(String(d.text || '').trim()));
 const hrLogo = t => /^(V[OA]LUSON|LUSON|GE|PHILIPS|SIEMENS|SAMSUNG|CANON|MINDRAY|TOSHIBA|LOGIQ)$/i.test(String(t || '').trim());
-const hrMachine = t => HR_MACHINE.test(t) && !/\d{3,}/.test(t);
-function hrClinical(d) {
+const hrMaker = t => HR_MAKER.test(String(t || '').trim()) && !/\d{3,}/.test(String(t || ''));
+const hrMachine = (t, hasMaker) => hrMaker(t) || (!!hasMaker && HR_CORP.test(String(t || '').trim()));
+function hrFacText(t) {
+  t = String(t || '').trim();
+  if (!t || /\d/.test(t) || hrMaker(t)) return false;
+  if (HR_FACWORD.test(t) && !HR_STANDALONE_GENERIC.test(t)) return true;
+  if (t.length >= 6 && HR_CAMEL_FAC.test(t) && !HR_STANDALONE_GENERIC.test(t)) return true;
+  return false;
+}
+function hrClinical(d, hasMaker) {
   const t = String(d.text || '').trim();
-  if (HR_CLIN.test(t) || HR_GA.test(t) || HR_UNIT.test(t) || HR_PROBE.test(t) || hrMachine(t) || HR_SET.test(t)) return true;
+  if (HR_CLIN.test(t) || HR_GA.test(t) || HR_UNIT.test(t) || HR_PROBE.test(t) || hrMachine(t, hasMaker) || HR_SET.test(t)) return true;
   if (/^(MI|TIS|TIB|TIH|TIC|T1B|T1S|GN|FR|DR|AP|PRF)$/i.test(t)) return true;          // bare machine-index labels
   if (/^\d+([.,]\d+)?$/.test(t)) return true;                           // lone numbers (depth, settings values)
+  if (HR_DATE.test(t) || /\d{2,}-\d{2,}-\d/.test(t)) return false;
   if (d.keep && /^(MEAS)$/.test(d.cls) && /\d/.test(t)) return true;
   return false;
 }
@@ -2580,7 +2636,7 @@ function headerRepair(img, dets) {
   const ocr = dets.filter(d => d.src === 'ocr' && d.raw && String(d.text || '').trim() && !/^text-like mark$/.test(d.text));
   if (ocr.length < 2) return dets;
   const R = d => ({x: d.raw.x * W, y: d.raw.y * H, w: d.raw.w * W, h: d.raw.h * H});
-  const inHeader = d => { const r = R(d), cy = (r.y + r.h / 2) / H; return cy < 0.17 || cy > 0.94 || !!img._screen || !inCone(img, r); };
+  const inHeader = d => { const r = R(d), cy = (r.y + r.h / 2) / H; return cy < 0.17 || cy > 0.86 || !!img._screen || !inCone(img, r); };
   const items = ocr.filter(inHeader);
   if (items.length < 2) return dets;
   // lines
@@ -2615,8 +2671,10 @@ function headerRepair(img, dets) {
   const runBox = rn => { const rs = rn.ds.map(R); return {x0: Math.min(...rs.map(r => r.x)), y0: Math.min(...rs.map(r => r.y)), x1: Math.max(...rs.map(r => r.x + r.w)), y1: Math.max(...rs.map(r => r.y + r.h))}; };
   // split a run into pieces separated by clinical tokens; each piece is covered whole when it holds an identifier
   const piecesOf = rn => {
+    const hasMaker = rn.ds.some(d => hrMaker(d.text));
+    rn.hasMaker = hasMaker;
     const out = []; let cur = [];
-    for (const d of rn.ds) { if (hrClinical(d) || hrLabel(d) || hrLogo(d.text)) { if (cur.length) out.push(cur); cur = []; } else cur.push(d); }   // clinical readouts and field labels ('DOB', 'ID:', 'NHS number:') split a phrase and stay readable
+    for (const d of rn.ds) { if (hrClinical(d, hasMaker) || hrLabel(d) || hrLogo(d.text)) { if (cur.length) out.push(cur); cur = []; } else cur.push(d); }   // clinical readouts and field labels ('DOB', 'ID:', 'NHS number:') split a phrase and stay readable
     if (cur.length) out.push(cur);
     return out;
   };
@@ -2624,7 +2682,9 @@ function headerRepair(img, dets) {
   for (const rn of runs) {
     rn.pieces = piecesOf(rn);
     for (const pc of rn.pieces) {
-      const seed = pc.some(isSeed), fac = pc.some(d => HR_FACWORD.test(String(d.text || '')) && !hrClinical(d) && !(hrMachine(String(d.text || ''))));
+      const seed = pc.some(isSeed);
+      const pcText = pc.map(d => String(d.text || '').trim()).join(' ');
+      const fac = !rn.hasMaker && (pc.some(d => hrFacText(d.text) && !hrClinical(d, false)) || (pc.length >= 2 && (HR_FACWORD.test(pcText) || /\bHEALTH(?:CARE)?\b/i.test(pcText)) && !pc.some(d => hrClinical(d, false))));
       pc.ident = seed || fac;
       if (!pc.ident) continue;
       const cats = pc.filter(d => !d.keep && d.cat).map(d => d.cat);
@@ -2639,7 +2699,7 @@ function headerRepair(img, dets) {
   for (const rn of runs) for (const pc of rn.pieces) {
     if (pc.ident || !pc.length || pc.some(hrClinical)) continue;
     const rs = pc.map(R), b = {x0: Math.min(...rs.map(r => r.x)), y0: Math.min(...rs.map(r => r.y)), x1: Math.max(...rs.map(r => r.x + r.w)), y1: Math.max(...rs.map(r => r.y + r.h))};
-    if (pc.every(d => hrMachine(String(d.text || '').trim())) ) continue;
+    if (pc.every(d => hrMachine(String(d.text || '').trim(), rn.hasMaker)) ) continue;
     if (!pc.some(d => /\d/.test(String(d.text || '')) || HR_BRACKET.test(String(d.text || '')))) continue;
     for (const up of runs) {
       if (up.li === rn.li) continue;
@@ -2652,7 +2712,7 @@ function headerRepair(img, dets) {
         if (ov < 0.3 * Math.min(b.x1 - b.x0, qx1 - qx0)) continue;
         // manufacturer text directly under a name (e.g. 'GE HealthCare') stays readable unless the piece is a code
         const code = pc.some(d => hrIdentText(d.text));
-        const leftOfCode = pc.filter(d => !hrMachine(String(d.text || '').trim()));
+        const leftOfCode = pc.filter(d => !hrMachine(String(d.text || '').trim(), rn.hasMaker));
         if (!leftOfCode.length) continue;
         const ls = leftOfCode.map(R);
         add.push(mkCover(Math.min(...ls.map(r => r.x)), Math.min(...ls.map(r => r.y)), Math.max(...ls.map(r => r.x + r.w)), Math.max(...ls.map(r => r.y + r.h)), q.cat || 'patient', leftOfCode.map(d => d.text).join(' '), rn.L.h));
@@ -3841,6 +3901,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !wind
 <script src="drive.js"></script>
 <script src="ev.js"></script>
 <script src="gate.js"></script>
+<script src="pdf-anonymiser.js"></script>
 <script src="chat.js"></script>
 <script src="motion.js" defer></script>
 </body>

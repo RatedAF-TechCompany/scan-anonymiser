@@ -67,6 +67,7 @@ const T = window.__jrnTest = {sent: 0, replies: [], mailto: null, events: []};
 function kindOf(f) {
   const n = (f.name || '').toLowerCase(), t = (f.type || '').toLowerCase();
   if (/^video\//.test(t) || /\.(mp4|m4v|mov|webm)$/.test(n)) return 'video';
+  if (t === 'application/pdf' || /\.pdf$/.test(n)) return 'pdf';
   if (t === 'application/dicom' || /\.(dcm|dicom)$/.test(n)) return 'dicom';
   if (/hei[cf]/.test(t) || /\.(heic|heif)$/.test(n)) return 'heic';
   if (/^image\/(jpeg|png|webp|gif|bmp|avif)$/.test(t)) return 'image';
@@ -75,11 +76,12 @@ function kindOf(f) {
 function media(kind, url, label) {
   if (kind === 'image' && url) { const i = new Image(); i.src = url; i.alt = label || ''; i.decoding = 'async'; i.draggable = false; return i; }
   if (kind === 'video' && url) { const v = document.createElement('video'); v.src = url + '#t=0.1'; v.muted = true; v.playsInline = true; v.preload = 'metadata'; v.setAttribute('playsinline', ''); v.setAttribute('aria-label', label || 'Video'); return v; }
-  return el('div', 'c-tile', ic('i-file') + '<span>' + (kind === 'dicom' ? 'DICOM' : kind === 'heic' ? 'HEIC' : 'FILE') + '</span>');
+  if (kind === 'pdf' && url) { const i = new Image(); i.src = url; i.alt = label || 'PDF'; i.decoding = 'async'; i.draggable = false; return i; }
+  return el('div', 'c-tile', ic('i-file') + '<span>' + (kind === 'pdf' ? 'PDF' : kind === 'dicom' ? 'DICOM' : kind === 'heic' ? 'HEIC' : 'FILE') + '</span>');
 }
 function gridOf(list, cls) {   // list: [{kind, url, label}]
   const g = el('div', 'c-grid' + (list.length === 1 ? ' n1' : list.length % 2 ? ' odd' : '') + (cls ? ' ' + cls : ''));
-  list.forEach(it => { const c = el('div', 'c-cell'); c.appendChild(media(it.kind, it.url, it.label)); if (it.kind === 'video') c.insertAdjacentHTML('beforeend', PLAY); g.appendChild(c); });
+  list.forEach(it => { const c = el('div', 'c-cell'); c.appendChild(media(it.kind, it.url, it.label)); if (it.kind === 'video') c.insertAdjacentHTML('beforeend', PLAY); if (it.badge) c.insertAdjacentHTML('beforeend', '<span style="position:absolute;left:8px;bottom:8px;background:rgba(10,10,10,0.82);color:#FAF5EA;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;pointer-events:none;">' + esc(it.badge) + '</span>'); g.appendChild(c); });
   return g;
 }
 
@@ -223,31 +225,62 @@ async function run(m) {
     while (shareInflight) await sleep(150);          // never cancel a link that is still uploading
     if (latest) setEditable(latest, false);
     A.resetApp(); A.state.redact = {...redact}; syncBlank();
-    await A.addFiles(m.files);
-    const idle = A.state.images.filter(i => i.ocr === 'idle'); if (idle.length) A.queueOcr(idle);
-    const n = A.state.images.length;
-    for (;;) {
-      const imgs = A.state.images, left = imgs.filter(i => i.ocr === 'queued' || i.ocr === 'running');
-      if (!left.length && !A.state.pending.length) break;
-      const done = imgs.length - left.length, r = imgs.find(i => i.ocr === 'running');
-      ty.set(n > 1 ? 'Removing names… ' + Math.min(n, done + 1) + ' of ' + n : 'Removing names…' + (r && r.progress > 0.02 ? ' ' + Math.round(r.progress * 100) + '%' : ''));
-      await sleep(200);
-    }
-    const errs = errTexts(), imgs = A.state.images.slice();
-    let out = null;
-    if (imgs.length && m.allText) { applyAllText(imgs); if (window.JRNAllText) await JRNAllText.sweepAll(imgs); }   // v20
-    const hardFailedIdx = new Set(imgs.map((im, i) => (im.ocr === 'failed' || (im.ocrFailed && !im.dets.some(d => d.on))) ? i : -1).filter(i => i >= 0));
-    if (imgs.length && hardFailedIdx.size < imgs.length) {
-      ty.set(imgs.some(i => i.kind === 'VIDEO') ? 'Making the clean copies…' : 'Almost done…');
-      const rawOut = await A.makeOutputs({set textContent(v) { ty.set(String(v)); }, get textContent() { return ''; }}, 'Making the clean copy');
-      if (rawOut && rawOut.files) {
-        out = {sig: rawOut.sig, files: rawOut.files.filter((_, i) => !hardFailedIdx.has(i))};
+    const P = window.JRNPdf;
+    const pdfInputs = P ? m.files.filter(f => P.isPdfFile(f)) : [];
+    const mediaInputs = P ? m.files.filter(f => !P.isPdfFile(f)) : m.files;
+    const pdfErrors = [];
+    const pdfSessions = [];
+    let imgs = [];
+    let errs = [];
+    let outFiles = [];
+    let outSig = '';
+
+    if (mediaInputs.length) {
+      await A.addFiles(mediaInputs);
+      const idle = A.state.images.filter(i => i.ocr === 'idle'); if (idle.length) A.queueOcr(idle);
+      const n = A.state.images.length;
+      for (;;) {
+        const curImgs = A.state.images, left = curImgs.filter(i => i.ocr === 'queued' || i.ocr === 'running');
+        if (!left.length && !A.state.pending.length) break;
+        const done = curImgs.length - left.length, r = curImgs.find(i => i.ocr === 'running');
+        ty.set(n > 1 ? 'Removing names… ' + Math.min(n, done + 1) + ' of ' + n : 'Removing names…' + (r && r.progress > 0.02 ? ' ' + Math.round(r.progress * 100) + '%' : ''));
+        await sleep(200);
+      }
+      errs = errTexts();
+      imgs = A.state.images.slice();
+      if (imgs.length && m.allText) { applyAllText(imgs); if (window.JRNAllText) await JRNAllText.sweepAll(imgs); }   // v20
+      const hardFailedIdx = new Set(imgs.map((im, i) => (im.ocr === 'failed' || (im.ocrFailed && !im.dets.some(d => d.on))) ? i : -1).filter(i => i >= 0));
+      if (imgs.length && hardFailedIdx.size < imgs.length) {
+        ty.set(imgs.some(i => i.kind === 'VIDEO') ? 'Making the clean copies…' : 'Almost done…');
+        const rawOut = await A.makeOutputs({set textContent(v) { ty.set(String(v)); }, get textContent() { return ''; }}, 'Making the clean copy');
+        if (rawOut && rawOut.files) {
+          outSig = rawOut.sig;
+          outFiles = rawOut.files.filter((_, i) => !hardFailedIdx.has(i));
+        }
       }
     }
+
+    for (let pi = 0; pi < pdfInputs.length; pi++) {
+      const pf = pdfInputs[pi];
+      try {
+        const res = await P.processPdf(pf, {
+          allText: m.allText,
+          onProgress: txt => ty.set(pdfInputs.length > 1 ? 'PDF ' + (pi + 1) + ' of ' + pdfInputs.length + ': ' + txt : txt)
+        });
+        const fileIdx = outFiles.length;
+        outFiles.push(res.file);
+        pdfSessions.push({ fileIdx, session: res.session });
+      } catch (perr) {
+        pdfErrors.push((pf.name ? pf.name + ': ' : '') + (perr && perr.message || 'Could not process PDF.'));
+      }
+    }
+
+    const allErrs = [...errs, ...pdfErrors];
+    const out = outFiles.length ? { sig: outSig || ('pdf-' + Date.now()), files: outFiles, pdfSessions } : null;
     await deleteSent(m);
     ty.row.remove();
     if (out && out.files && out.files.length) { try { window.jrnEv && jrnEv('clean'); } catch (e) {} }   // analytics: anonymous count only
-    reply(out, imgs, errs, m.allText);
+    reply(out, imgs, allErrs, m.allText);
   } catch (e) {
     console.error(e);
     logEl.querySelectorAll('[data-msg="typing"]').forEach(r => r.remove());
@@ -271,8 +304,14 @@ async function deleteSent(m) {
 
 // ---------- the reply ----------
 function summary(r) {
-  const n = r.files.length, nv = r.files.filter(f => /^video\//.test(f.type)).length;
-  const what = nv === n ? plural(n, 'video') : nv ? plural(n, 'file') : plural(n, 'scan');
+  const n = r.files.length, nv = r.files.filter(f => /^video\//.test(f.type)).length, np = r.files.filter(f => f.type === 'application/pdf').length;
+  if (np === n) {
+    const pages = (r.pdfSessions || []).reduce((a, s) => a + s.session.pages.length, 0);
+    const reds = (r.pdfSessions || []).reduce((a, s) => a + (s.session.redactedCount || 0), 0);
+    if (r.allText) return n + ' ' + plural(n, 'PDF') + ' flattened & cleaned (' + pages + ' ' + plural(pages, 'page') + '). All text and metadata are irreversibly removed. Review before sharing.';
+    return n + ' ' + plural(n, 'PDF') + ' cleaned (' + pages + ' ' + plural(pages, 'page') + ', ' + reds + ' ' + plural(reds, 'redaction') + '). Hidden text & metadata wiped; clinical measurements kept. Tap to review or draw boxes.';
+  }
+  const what = nv === n ? plural(n, 'video') : (nv || np) ? plural(n, 'file') : plural(n, 'scan');
   if (r.allText) return n + ' ' + what + ' cleaned. All text is blacked out, including labels and measurements. Check ' + (n === 1 ? 'it' : 'each one') + ' before you share.';   // v20
   return n + ' ' + what + ' cleaned. Names, IDs and dates are covered; measurements stay. Check ' + (n === 1 ? 'it' : 'each one') + ' before you share.';
 }
@@ -295,7 +334,7 @@ function reply(out, imgs, errs, allT) {
     meta.appendChild(el('span', '', hhmm())); b.appendChild(meta);
     logEl.appendChild(row); scrollEnd(true); return;
   }
-  const r = {row, bub: b, files: out.files, sig: out.sig, urls: [], editable: true, link: null, busy: false, allText: !!allT};
+  const r = {row, bub: b, files: out.files, pdfSessions: out.pdfSessions || [], sig: out.sig, urls: [], editable: true, link: null, busy: false, allText: !!allT};
   r.grid = el('div'); b.appendChild(r.grid);
   r.txt = el('p', 'c-txt'); b.appendChild(r.txt);
   if (hardFailed.length) b.appendChild(el('p', 'c-note', esc("I couldn't redact " + (hardFailed.length === 1 ? 'scan ' + hardFailed[0] : 'scans ' + hardFailed.join(', ')) + ', so ' + (hardFailed.length === 1 ? 'it was' : 'they were') + ' left out instead of returned unredacted. Tap Edit to cover them by hand.')));
@@ -303,7 +342,7 @@ function reply(out, imgs, errs, allT) {
   errs.forEach(e => b.appendChild(el('p', 'c-note', esc(e))));
   const meta = el('div', 'c-meta');
   r.edit = el('button', 'c-edit', ic('i-pencil') + '<span>Edit</span>'); r.edit.type = 'button'; r.edit.setAttribute('aria-label', 'Edit these scans');
-  r.edit.onclick = () => openEditor(0);
+  r.edit.onclick = () => { if (r.pdfSessions && r.pdfSessions.length && !imgs.length) openPdfReview(r, r.pdfSessions[0]); else openEditor(0); };
   meta.appendChild(r.edit); meta.appendChild(el('span', '', hhmm())); b.appendChild(meta);
   const acts = el('div', 'c-acts');
   r.dl = el('button', 'c-btn pri', ic('i-save') + '<span>Download all</span>'); r.dl.type = 'button'; r.dl.dataset.act = 'download';
@@ -318,23 +357,42 @@ function reply(out, imgs, errs, allT) {
 function renderReply(r) {
   r.urls.forEach(freeUrl); r.gateSeq = (r.gateSeq || 0) + 1;
   const G = window.JRNGate, lk = !!(G && G.locked(r));   // v25: batches of 2+ stay blurred until this browser has verified its email
-  r.urls = lk ? [] : r.files.map(f => mkUrl(f));   // locked: no full-res blob URL is created or put in the page
-  const list = r.files.map((f, i) => ({kind: /^video\//.test(f.type) ? 'video' : 'image', url: lk ? null : r.urls[i], label: 'Clean copy ' + (i + 1)}));
+  const pdfMap = new Map((r.pdfSessions || []).map(p => [p.fileIdx, p]));
+  r.urls = lk ? [] : r.files.map((f, i) => {
+    const ps = pdfMap.get(i);
+    if (ps && ps.session && ps.session.thumbBlob) return mkUrl(ps.session.thumbBlob);
+    return mkUrl(f);
+  });   // locked: no full-res blob URL is created or put in the page
+  const list = r.files.map((f, i) => {
+    const ps = pdfMap.get(i);
+    if (ps) return {kind: 'pdf', url: lk ? null : r.urls[i], label: f.name, badge: 'PDF · ' + ps.session.pages.length + ' ' + plural(ps.session.pages.length, 'page')};
+    return {kind: /^video\//.test(f.type) ? 'video' : 'image', url: lk ? null : r.urls[i], label: 'Clean copy ' + (i + 1)};
+  });
   const g = gridOf(list); g.classList.add('c-clean');
   if (lk) {
     g.classList.add('jg-locked'); const seq = r.gateSeq;
     [...g.children].forEach((c, i) => { c.querySelector('.c-play')?.remove(); G.preview(r.files[i]).then(cv => { if (seq === r.gateSeq && c.isConnected) c.prepend(cv); }); });
   }
   [...g.children].forEach((c, i) => { c.setAttribute('role', 'button'); c.tabIndex = 0; c.setAttribute('aria-label', lk ? 'Clean copy ' + (i + 1) + ' of ' + list.length + ', locked until you verify your email' : 'Open clean copy ' + (i + 1) + ' of ' + list.length);
-    c.onclick = () => lk ? G.require(r, () => openViewer(r, i)) : openViewer(r, i); c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); c.onclick(); } }; });
+    c.onclick = () => { const ps = pdfMap.get(i); const go = () => ps ? openPdfReview(r, ps) : openViewer(r, i); return lk ? G.require(r, go) : go(); }; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); c.onclick(); } }; });
   r.grid.replaceWith(g); r.grid = g;
   r.txt.textContent = summary(r);
-  r.dl.querySelector('span').textContent = r.files.length === 1 ? 'Download' : 'Download all';
+  const allPdfs = r.files.every(f => f.type === 'application/pdf');
+  r.dl.querySelector('span').textContent = r.files.length === 1 ? (allPdfs ? 'Download clean PDF' : 'Download') : 'Download all';
+  if (allPdfs) { r.em.hidden = true; r.cp.hidden = true; if (r.edit) r.edit.querySelector('span').textContent = 'Review & redact'; }
   setEditable(r, r.editable);
   const acts = r.dl.parentElement; if (acts) acts.classList.toggle('jg-acts-locked', lk);
   if (lk) G.hold(r, () => renderReply(r)); else if (r.link) showLinkLine(r);
 }
 function setEditable(r, on) { r.editable = !!on; if (r.edit) r.edit.hidden = !on; }
+function openPdfReview(r, ps) {
+  if (!window.JRNPdf || !ps || !ps.session) return;
+  window.JRNPdf.openReview(ps.session, rebuilt => {
+    r.files[ps.fileIdx] = rebuilt.file;
+    renderReply(r);
+    toast('Clean PDF updated');
+  });
+}
 
 // ---------- Download all: one zip (or the file itself when there is one) ----------
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
