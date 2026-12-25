@@ -1,10 +1,11 @@
 /* Scan Anonymiser service worker: makes the app work offline.
    It only ever caches and serves this folder's own files (same origin). It never fetches anything else and never sees your scans:
    pictures are opened from your device into page memory and are not requests. */
-const CACHE = 'scan-anonymiser-iosfix-20261225';
+const CACHE = 'scan-anonymiser-v2-20261225b';
 const FILES = [
   "./",
   "./alltext.js",
+  "./as-seen-on/index.html",
   "./chat.js",
   "./classifier.js",
   "./drive.js",
@@ -12,6 +13,9 @@ const FILES = [
   "./gate.js",
   "./motion.css",
   "./motion.js",
+  "./pro-features.js",
+  "./power-suite.js",
+  "./pricing/index.html",
   "./guides/anonymise-ultrasound-images.html",
   "./guides/guide.css",
   "./guides/remove-name-from-baby-scan.html",
@@ -70,14 +74,12 @@ function isImmutableAsset(pathname) {
 }
 self.addEventListener('fetch', e => {
   const r = e.request;
-  if (r.method !== 'GET' || new URL(r.url).origin !== self.location.origin) return;          // only our own files
+  if (r.method !== 'GET' || new URL(r.url).origin !== self.location.origin) return;
   const url = new URL(r.url);
-  if (r.mode === 'navigate' && url.pathname === new URL(self.registration.scope).pathname + 's/') {   // share links (/s/#id): always the live page, the cached copy only offline
+  if (r.mode === 'navigate' && url.pathname === new URL(self.registration.scope).pathname + 's/') {
     e.respondWith(fetch(r, {cache: 'no-cache'}).catch(() => caches.match('./s/index.html').then(h => h || new Response('Offline. Reconnect and open the link again.', {status: 504, headers: {'Content-Type': 'text/plain'}}))));
     return;
   }
-  // Network-first for HTML navigations and app JS/CSS/manifest so updates take effect immediately on refresh (especially iOS Safari).
-  // Falls back to the offline cache when offline or if the network fails.
   if (r.mode === 'navigate' || !isImmutableAsset(url.pathname)) {
     e.respondWith((async () => {
       const c = await caches.open(CACHE);
@@ -96,7 +98,6 @@ self.addEventListener('fetch', e => {
     })());
     return;
   }
-  // Cache-first for large immutable vendor bundles, fonts, and icons.
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     const hit = await c.match(r, {ignoreSearch: true});

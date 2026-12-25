@@ -140,6 +140,9 @@
     return t === 'application/pdf' || /\.pdf$/.test(n);
   }
   function cleanOutputName(origName) {
+    if (window.JRNPro && typeof window.JRNPro.formatFilename === 'function') {
+      return window.JRNPro.formatFilename(origName || 'document.pdf', 0, 'pdf');
+    }
     const base = String(origName || 'document').replace(/\.pdf$/i, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'document';
     return base + '-anonymised.pdf';
   }
@@ -505,6 +508,54 @@
         delete pg._rawBoxes;
       }
     }
+    if (window.JRNPro) {
+      const cfg = window.JRNPro.getConfig ? window.JRNPro.getConfig() : null;
+      const blockTerms = (cfg && cfg.alwaysBlock) || [];
+      for (const pg of pages) {
+        let touched = false;
+        if (blockTerms.length) {
+          for (const ln of pg.lines || []) {
+            for (const seg of ln.segs || []) {
+              const sLow = seg.text.toLowerCase();
+              for (const term of blockTerms) {
+                const tLow = term.toLowerCase();
+                if (tLow.length < 2) continue;
+                let idx = sLow.indexOf(tLow);
+                while (idx !== -1) {
+                  const bx = sliceBox(seg, idx, idx + tLow.length);
+                  pg.boxes.push({ x: bx.x, y: bx.y, w: bx.w, h: bx.h, on: true, reason: 'watchlist', text: seg.text.slice(idx, idx + tLow.length), manual: false });
+                  touched = true;
+                  idx = sLow.indexOf(tLow, idx + tLow.length);
+                }
+              }
+            }
+          }
+        }
+        if (window.JRNPower && typeof window.JRNPower.matchRegexPresets === 'function') {
+          const pCfg = window.JRNPower.getConfig ? window.JRNPower.getConfig() : null;
+          if (pCfg && pCfg.activeRegexPresets && pCfg.activeRegexPresets.length) {
+            for (const ln of pg.lines || []) {
+              for (const seg of ln.segs || []) {
+                const hits = window.JRNPower.matchRegexPresets(seg.text, pCfg.activeRegexPresets);
+                for (const h of hits) {
+                  const bx = sliceBox(seg, h.index, h.index + h.length);
+                  pg.boxes.push({ x: bx.x, y: bx.y, w: bx.w, h: bx.h, on: true, reason: 'regex-' + h.preset, text: h.text, manual: false });
+                  touched = true;
+                }
+              }
+            }
+          }
+        }
+        if (!allText && typeof window.JRNPro.shouldAlwaysPreserve === 'function') {
+          for (const b of pg.boxes) {
+            if (b.text && b.reason !== 'watchlist' && window.JRNPro.shouldAlwaysPreserve(b.text)) {
+              b.on = false;
+            }
+          }
+        }
+        if (touched) pg.boxes = mergeBoxes(pg.boxes);
+      }
+    }
   }
 
   function markAddressContinuation(lines, startLi, colX, seenSet, addBox) {
@@ -676,9 +727,24 @@
     const c = document.createElement('canvas');
     const ctx = c.getContext('2d', { alpha: false });
 
-    for (let i = 0; i < session.pages.length; i++) {
+    let selectedIndices = session.pages.map((_, idx) => idx).filter(idx => !session.pages[idx].deleted);
+    if (session.pageRange && window.JRNPro && typeof window.JRNPro.parsePageRange === 'function') {
+      const parsed = window.JRNPro.parsePageRange(session.pageRange, session.pages.length);
+      if (parsed.ok) {
+        const allow = new Set(parsed.pages);
+        const filtered = selectedIndices.filter(idx => allow.has(idx));
+        if (filtered.length) selectedIndices = filtered;
+      }
+    }
+    if (!selectedIndices.length) selectedIndices = [0];
+
+    const rotCanvas = document.createElement('canvas');
+    const rotCtx = rotCanvas.getContext('2d', { alpha: false });
+
+    for (let si = 0; si < selectedIndices.length; si++) {
+      const i = selectedIndices[si];
       const pg = session.pages[i];
-      if (onProgress) onProgress('Rebuilding clean PDF… page ' + (i + 1) + ' of ' + session.pages.length);
+      if (onProgress) onProgress('Rebuilding clean PDF… page ' + (si + 1) + ' of ' + selectedIndices.length);
       const im = await loadBlobImage(pg.cleanBlob);
       c.width = pg.widthPx;
       c.height = pg.heightPx;
@@ -686,8 +752,6 @@
       ctx.fillRect(0, 0, c.width, c.height);
       ctx.drawImage(im, 0, 0, c.width, c.height);
 
-      // Burn solid #000000 redaction rectangles irreversibly into page pixels
-      ctx.fillStyle = '#000000';
       const padX = Math.max(4, Math.round(c.width * 0.0042));
       const padY = Math.max(2, Math.round(c.height * 0.0018));
       for (const b of pg.boxes) {
@@ -697,26 +761,54 @@
         const ry = Math.max(0, Math.floor(b.y * c.height) - padY);
         const rw = Math.min(c.width - rx, Math.ceil(b.w * c.width) + padX * 2);
         const rh = Math.min(c.height - ry, Math.ceil(b.h * c.height) + padY * 2);
-        ctx.fillRect(rx, ry, rw, rh);
+        if (window.JRNPro && typeof window.JRNPro.paintRedactionRect === 'function') {
+          window.JRNPro.paintRedactionRect(ctx, rx, ry, rw, rh);
+        } else {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(rx, ry, rw, rh);
+        }
       }
 
-      drawCornerWatermark(c);
+      const rot = ((pg.rotation || 0) % 360 + 360) % 360;
+      let finalCanvas = c;
+      let ptW = pg.origWidthPt, ptH = pg.origHeightPt;
+      if (rot !== 0) {
+        const swap = rot === 90 || rot === 270;
+        rotCanvas.width = swap ? c.height : c.width;
+        rotCanvas.height = swap ? c.width : c.height;
+        rotCtx.save();
+        rotCtx.fillStyle = '#FFFFFF';
+        rotCtx.fillRect(0, 0, rotCanvas.width, rotCanvas.height);
+        rotCtx.translate(rotCanvas.width / 2, rotCanvas.height / 2);
+        rotCtx.rotate((rot * Math.PI) / 180);
+        rotCtx.drawImage(c, -c.width / 2, -c.height / 2);
+        rotCtx.restore();
+        finalCanvas = rotCanvas;
+        if (swap) { ptW = pg.origHeightPt; ptH = pg.origWidthPt; }
+      }
 
-      const jpgBytes = await canvasToJpegBytes(c, 0.90);
-      if (i === 0) {
+      drawCornerWatermark(finalCanvas);
+      if (window.JRNPower && typeof window.JRNPower.stampBatesOnCanvas === 'function') {
+        const bCtx = finalCanvas.getContext('2d');
+        if (bCtx) window.JRNPower.stampBatesOnCanvas(bCtx, finalCanvas.width, finalCanvas.height, si);
+      }
+
+      const jpgBytes = await canvasToJpegBytes(finalCanvas, 0.90);
+      if (si === 0) {
         thumbBlobs.push(new Blob([jpgBytes], { type: 'image/jpeg' }));
       }
 
       const embedded = await pdfDoc.embedJpg(jpgBytes);
-      const page = pdfDoc.addPage([pg.origWidthPt, pg.origHeightPt]);
+      const page = pdfDoc.addPage([ptW, ptH]);
       page.drawImage(embedded, {
         x: 0,
         y: 0,
-        width: pg.origWidthPt,
-        height: pg.origHeightPt
+        width: ptW,
+        height: ptH
       });
       await new Promise(r => setTimeout(r, 0));
     }
+    rotCanvas.width = 0; rotCanvas.height = 0;
 
     c.width = 0; c.height = 0;
 
@@ -741,6 +833,12 @@
     const onProgress = (opts && opts.onProgress) || (() => {});
     const allText = !!(opts && opts.allText);
 
+    if (!file || file.size === 0) {
+      throw new Error('This PDF file is empty (0 bytes).');
+    }
+    if (file.size > 150 * 1024 * 1024) {
+      throw new Error('This PDF is larger than 150 MB. Split it into smaller parts for on-device processing.');
+    }
     onProgress('Loading PDF engine…');
     await ensureLibs();
 
@@ -823,7 +921,9 @@
           items,
           lines,
           boxes: [],
-          isScanned
+          isScanned,
+          rotation: 0,
+          deleted: false
         });
 
         try { page.cleanup(); } catch {}
@@ -878,7 +978,10 @@
       '.jrn-pdf-nav{display:flex;align-items:center;gap:8px;}',
       '.jrn-pdf-pg{font-size:13px;font-weight:700;min-width:86px;text-align:center;color:#0A0A0A;}',
       '.jrn-pdf-pill{background:#DFF0DF;color:#0A0A0A;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;}',
-      '@media (max-width:600px){.jrn-pdf-modal{padding:0;}.jrn-pdf-sheet{width:100%;height:100vh;height:100dvh;border-radius:0;border:none;}.jrn-pdf-hd,.jrn-pdf-ft{padding:10px 12px;}.jrn-pdf-stage{padding:10px;}}'
+      '.jrn-pdf-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 16px;background:#F3EDE0;border-bottom:1px solid rgba(10,10,10,0.08);}',
+      '.jrn-pdf-inp{border:1px solid rgba(10,10,10,0.18);background:#fff;color:#0A0A0A;border-radius:999px;padding:0 12px;height:34px;font:inherit;font-size:13px;min-width:130px;}',
+      '.jrn-pdf-del-banner{position:absolute;inset:0;background:rgba(10,10,10,0.62);color:#FAF5EA;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;pointer-events:none;}',
+      '@media (max-width:600px){.jrn-pdf-modal{padding:0;}.jrn-pdf-sheet{width:100%;height:100vh;height:100dvh;border-radius:0;border:none;}.jrn-pdf-hd,.jrn-pdf-ft,.jrn-pdf-tools{padding:8px 10px;}.jrn-pdf-stage{padding:10px;}}'
     ].join('');
     document.head.appendChild(style);
 
@@ -900,6 +1003,14 @@
             '<button type="button" class="jrn-pdf-btn" id="jpCancel">Cancel</button>' +
             '<button type="button" class="jrn-pdf-btn jrn-pdf-pri" id="jpDone">Done</button>' +
           '</div>' +
+        '</div>' +
+        '<div class="jrn-pdf-tools" id="jpTools">' +
+          '<input type="text" class="jrn-pdf-inp" id="jpSearchInp" placeholder="Search &amp; redact across all pages…" aria-label="Search term to redact">' +
+          '<button type="button" class="jrn-pdf-btn" id="jpSearchBtn">Redact term</button>' +
+          '<button type="button" class="jrn-pdf-btn" id="jpRotateBtn" title="Rotate page 90° clockwise">↻ Rotate 90°</button>' +
+          '<button type="button" class="jrn-pdf-btn" id="jpDeleteBtn" title="Exclude or restore this page">Delete page</button>' +
+          '<input type="text" class="jrn-pdf-inp" id="jpRangeInp" style="max-width:130px;" placeholder="Pages e.g. 1-3" aria-label="Export page range">' +
+          '<span id="jpToolMsg" style="font-size:12px;color:#65635F;font-weight:700;"></span>' +
         '</div>' +
         '<div class="jrn-pdf-stage" id="jpStage">' +
           '<div class="jrn-pdf-wrap" id="jpWrap">' +
@@ -932,8 +1043,18 @@
     const undoBtn = m.querySelector('#jpUndo');
     const cancelBtn = m.querySelector('#jpCancel');
     const doneBtn = m.querySelector('#jpDone');
+    const searchInp = m.querySelector('#jpSearchInp');
+    const searchBtn = m.querySelector('#jpSearchBtn');
+    const rotateBtn = m.querySelector('#jpRotateBtn');
+    const deleteBtn = m.querySelector('#jpDeleteBtn');
+    const rangeInp = m.querySelector('#jpRangeInp');
+    const toolMsg = m.querySelector('#jpToolMsg');
+    const wrapEl = m.querySelector('#jpWrap');
 
-    const origBoxes = session.pages.map(p => p.boxes.map(b => ({ ...b })));
+    const origState = session.pages.map(p => ({ boxes: p.boxes.map(b => ({ ...b })), rotation: p.rotation || 0, deleted: !!p.deleted }));
+    const origBoxes = origState.map(st => st.boxes);
+    if (rangeInp) rangeInp.value = session.pageRange || '';
+    if (toolMsg) toolMsg.textContent = '';
     const history = [];
     let pageIdx = 0;
     let curImg = null;
@@ -953,8 +1074,21 @@
       prevBtn.disabled = pageIdx <= 0;
       nextBtn.disabled = pageIdx >= n - 1;
       undoBtn.disabled = history.length === 0;
+      const pg = session.pages[pageIdx];
       const act = countActive();
-      countEl.textContent = act + (act === 1 ? ' item redacted' : ' items redacted');
+      const rotTag = pg.rotation ? ' · ' + pg.rotation + '°' : '';
+      const delTag = pg.deleted ? ' · Excluded' : '';
+      countEl.textContent = act + (act === 1 ? ' item redacted' : ' items redacted') + rotTag + delTag;
+      if (deleteBtn) deleteBtn.textContent = pg.deleted ? 'Restore page' : 'Delete page';
+      let delBanner = wrapEl.querySelector('.jrn-pdf-del-banner');
+      if (pg.deleted && !delBanner) {
+        delBanner = document.createElement('div');
+        delBanner.className = 'jrn-pdf-del-banner';
+        delBanner.textContent = 'Page excluded from clean PDF';
+        wrapEl.appendChild(delBanner);
+      } else if (!pg.deleted && delBanner) {
+        delBanner.remove();
+      }
     }
 
     function drawCurrent() {
@@ -1061,12 +1195,76 @@
       drawCurrent();
     }
 
+    function onModalKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); cancelBtn.click(); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && document.activeElement !== searchInp && document.activeElement !== rangeInp) { e.preventDefault(); undoBtn.click(); }
+      else if (e.key === 'ArrowLeft' && document.activeElement !== searchInp && document.activeElement !== rangeInp) { prevBtn.click(); }
+      else if (e.key === 'ArrowRight' && document.activeElement !== searchInp && document.activeElement !== rangeInp) { nextBtn.click(); }
+    }
+    window.addEventListener('keydown', onModalKey, true);
+
+    function runSearchRedact() {
+      const term = (searchInp.value || '').trim();
+      if (term.length < 2) { toolMsg.textContent = 'Enter at least 2 characters.'; return; }
+      const tLow = term.toLowerCase();
+      const added = [];
+      for (let pi = 0; pi < session.pages.length; pi++) {
+        const p = session.pages[pi];
+        for (const ln of p.lines || []) {
+          for (const seg of ln.segs || []) {
+            const sLow = seg.text.toLowerCase();
+            let idx = sLow.indexOf(tLow);
+            while (idx !== -1) {
+              const bx = sliceBox(seg, idx, idx + tLow.length);
+              const box = { x: bx.x, y: bx.y, w: bx.w, h: bx.h, on: true, reason: 'search', text: seg.text.slice(idx, idx + tLow.length), manual: true };
+              p.boxes.push(box);
+              added.push({ pageIdx: pi, box });
+              idx = sLow.indexOf(tLow, idx + tLow.length);
+            }
+          }
+        }
+      }
+      if (added.length) {
+        history.push({ type: 'batch-add', items: added });
+        toolMsg.textContent = 'Redacted ' + added.length + ' match' + (added.length === 1 ? '' : 'es') + '.';
+        searchInp.value = '';
+        drawCurrent();
+      } else {
+        toolMsg.textContent = 'No matches for "' + term + '".';
+      }
+    }
+    if (searchBtn) searchBtn.onclick = runSearchRedact;
+    if (searchInp) searchInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); runSearchRedact(); } };
+    if (rotateBtn) rotateBtn.onclick = () => {
+      const pg = session.pages[pageIdx];
+      pg.rotation = ((pg.rotation || 0) + 90) % 360;
+      toolMsg.textContent = 'Page rotated to ' + pg.rotation + '°.';
+      drawCurrent();
+    };
+    if (deleteBtn) deleteBtn.onclick = () => {
+      const pg = session.pages[pageIdx];
+      if (!pg.deleted) {
+        const remaining = session.pages.filter(p => !p.deleted).length;
+        if (remaining <= 1) { toolMsg.textContent = 'At least 1 page must remain.'; return; }
+        pg.deleted = true;
+        toolMsg.textContent = 'Page ' + (pageIdx + 1) + ' excluded.';
+      } else {
+        pg.deleted = false;
+        toolMsg.textContent = 'Page ' + (pageIdx + 1) + ' restored.';
+      }
+      drawCurrent();
+    };
+
     function cleanup() {
+      window.removeEventListener('keydown', onModalKey, true);
       cv.removeEventListener('pointerdown', onPointerDown);
       cv.removeEventListener('pointermove', onPointerMove);
       cv.removeEventListener('pointerup', onPointerUp);
       prevBtn.onclick = null; nextBtn.onclick = null;
       undoBtn.onclick = null; cancelBtn.onclick = null; doneBtn.onclick = null;
+      if (searchBtn) searchBtn.onclick = null;
+      if (rotateBtn) rotateBtn.onclick = null;
+      if (deleteBtn) deleteBtn.onclick = null;
       m.classList.remove('open');
     }
 
@@ -1080,7 +1278,15 @@
       const h = history.pop();
       if (!h) return;
       const pg = session.pages[h.pageIdx];
-      if (h.type === 'add') {
+      if (h.type === 'batch-add') {
+        for (const it of h.items) {
+          const p = session.pages[it.pageIdx];
+          const idx = p.boxes.indexOf(it.box);
+          if (idx >= 0) p.boxes.splice(idx, 1);
+        }
+        drawCurrent();
+        return;
+      } else if (h.type === 'add') {
         const idx = pg.boxes.indexOf(h.box);
         if (idx >= 0) pg.boxes.splice(idx, 1);
       } else if (h.type === 'toggle') {
@@ -1090,10 +1296,17 @@
       else drawCurrent();
     };
     cancelBtn.onclick = () => {
-      session.pages.forEach((p, i) => { p.boxes = origBoxes[i]; });
+      session.pages.forEach((p, i) => { p.boxes = origBoxes[i]; p.rotation = origState[i].rotation; p.deleted = origState[i].deleted; });
       cleanup();
     };
     doneBtn.onclick = async () => {
+      if (rangeInp && rangeInp.value.trim() && window.JRNPro && typeof window.JRNPro.parsePageRange === 'function') {
+        const check = window.JRNPro.parsePageRange(rangeInp.value.trim(), session.pages.length);
+        if (!check.ok) { toolMsg.textContent = check.error; return; }
+        session.pageRange = rangeInp.value.trim();
+      } else {
+        session.pageRange = '';
+      }
       doneBtn.disabled = true;
       doneBtn.textContent = 'Rebuilding…';
       try {

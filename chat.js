@@ -206,9 +206,14 @@ function send() {
   chain = chain.then(() => run(m)).catch(e => { console.error(e); });
 }
 
-function typingRow() {
+function typingRow(onCancel) {
   const row = el('div', 'c-row in'); row.dataset.msg = 'typing';
   const b = el('div', 'c-bub c-in'); const ty = el('div', 'c-typing', '<span class="c-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="c-tt">Removing names…</span>');
+  if (typeof onCancel === 'function') {
+    const cb = el('button', 'jrn-pro-act', 'Cancel'); cb.type = 'button'; cb.style.marginLeft = '8px';
+    cb.onclick = () => { cb.disabled = true; cb.textContent = 'Cancelling…'; onCancel(); };
+    ty.appendChild(cb);
+  }
   b.appendChild(ty); row.appendChild(b); logEl.appendChild(row); scrollEnd(true);
   const tt = ty.querySelector('.c-tt');
   return {row, set(t) { if (tt.textContent !== t) tt.textContent = t; }};
@@ -221,14 +226,25 @@ async function run(m) {
   busy++;
   try {
     m.st.innerHTML = ic('i-tick'); m.st.setAttribute('aria-label', 'Sent');
-    const ty = typingRow();
+    const bp = window.JRNPro && window.JRNPro.createBatchProgress ? window.JRNPro.createBatchProgress() : { aborted: false, abort(){ this.aborted = true; }, etaText(){ return ''; } };
+    const ty = typingRow(() => bp.abort());
     while (shareInflight) await sleep(150);          // never cancel a link that is still uploading
     if (latest) setEditable(latest, false);
     A.resetApp(); A.state.redact = {...redact}; syncBlank();
-    const P = window.JRNPdf;
-    const pdfInputs = P ? m.files.filter(f => P.isPdfFile(f)) : [];
-    const mediaInputs = P ? m.files.filter(f => !P.isPdfFile(f)) : m.files;
+    const validFiles = [];
     const pdfErrors = [];
+    if (window.JRNPro && typeof window.JRNPro.validateFileMagic === 'function') {
+      for (const f of m.files) {
+        const v = await window.JRNPro.validateFileMagic(f);
+        if (v.ok) validFiles.push(f);
+        else pdfErrors.push(v.reason);
+      }
+    } else {
+      validFiles.push(...m.files);
+    }
+    const P = window.JRNPdf;
+    const pdfInputs = P ? validFiles.filter(f => P.isPdfFile(f)) : [];
+    const mediaInputs = P ? validFiles.filter(f => !P.isPdfFile(f)) : validFiles;
     const pdfSessions = [];
     let imgs = [];
     let errs = [];
@@ -241,7 +257,7 @@ async function run(m) {
       const n = A.state.images.length;
       for (;;) {
         const curImgs = A.state.images, left = curImgs.filter(i => i.ocr === 'queued' || i.ocr === 'running');
-        if (!left.length && !A.state.pending.length) break;
+        if (bp.aborted || (!left.length && !A.state.pending.length)) break;
         const done = curImgs.length - left.length, r = curImgs.find(i => i.ocr === 'running');
         ty.set(n > 1 ? 'Removing names… ' + Math.min(n, done + 1) + ' of ' + n : 'Removing names…' + (r && r.progress > 0.02 ? ' ' + Math.round(r.progress * 100) + '%' : ''));
         await sleep(200);
@@ -276,7 +292,7 @@ async function run(m) {
     }
 
     const allErrs = [...errs, ...pdfErrors];
-    const out = outFiles.length ? { sig: outSig || ('pdf-' + Date.now()), files: outFiles, pdfSessions } : null;
+    const out = outFiles.length ? { sig: outSig || ('pdf-' + Date.now()), files: outFiles, pdfSessions, origFiles: validFiles } : null;
     await deleteSent(m);
     ty.row.remove();
     if (out && out.files && out.files.length) { try { window.jrnEv && jrnEv('clean'); } catch (e) {} }   // analytics: anonymous count only
@@ -337,7 +353,7 @@ function reply(out, imgs, errs, allT) {
     logEl.appendChild(row); scrollEnd(true); return;
   }
   const allZeroCovered = imgs.length > 0 && !(out.pdfSessions && out.pdfSessions.length) && zeroCovered.length === imgs.length - hardFailed.length && zeroCovered.length > 0;
-  const r = {row, bub: b, files: out.files, pdfSessions: out.pdfSessions || [], sig: out.sig, urls: [], editable: true, link: null, busy: false, allText: !!allT, allZeroCovered};
+  const r = {row, bub: b, files: out.files, origFiles: out.origFiles || [], pdfSessions: out.pdfSessions || [], pdfs: out.pdfSessions || [], sig: out.sig, urls: [], editable: true, link: null, busy: false, allText: !!allT, allZeroCovered};
   r.grid = el('div'); b.appendChild(r.grid);
   r.txt = el('p', 'c-txt'); b.appendChild(r.txt);
   if (hardFailed.length) b.appendChild(el('p', 'c-note', esc("I couldn't redact " + (hardFailed.length === 1 ? 'scan ' + hardFailed[0] : 'scans ' + hardFailed.join(', ')) + ', so ' + (hardFailed.length === 1 ? 'it was' : 'they were') + ' left out instead of returned unredacted. Tap Edit to cover them by hand.')));
@@ -354,6 +370,67 @@ function reply(out, imgs, errs, allT) {
   r.cp = el('button', 'c-btn', ic('i-link') + '<span>Copy link</span>'); r.cp.type = 'button'; r.cp.dataset.act = 'link';
   r.dl.onclick = () => downloadAll(r); r.em.onclick = () => openEmail(r); r.cp.onclick = () => copyLink(r);
   acts.append(r.dl, r.em, r.cp); row.appendChild(acts);
+  if (window.JRNPro) {
+    const proBar = el('div', 'jrn-pro-acts'); proBar.dataset.proBar = '1';
+    const hasImgs = r.files.some(f => /^image\//.test(f.type));
+    const mkProBtn = (label, act, fn) => {
+      const btn = el('button', 'jrn-pro-act', esc(label)); btn.type = 'button'; btn.dataset.proAct = act;
+      btn.onclick = async () => {
+        btn.disabled = true; const prev = btn.textContent; btn.textContent = 'Working…';
+        try { await fn(); } catch (err) { toast((err && err.message) || 'Action failed'); }
+        finally { btn.disabled = false; btn.textContent = prev; }
+      };
+      return btn;
+    };
+    proBar.appendChild(mkProBtn('ZIP + Audit', 'zip', async () => { await window.JRNPro.downloadBatchZip(r); toast('Batch ZIP downloaded'); }));
+    proBar.appendChild(mkProBtn('Audit Cert PDF', 'audit', async () => { const c = await window.JRNPro.generateAuditCertificatePdf(r); window.JRNPro.triggerDownload(c.blob, c.filename); window.JRNPro.recordHistory('Audit Certificate PDF', c.filename, c.blob.size); toast('Audit Certificate PDF downloaded'); }));
+    if (hasImgs) {
+      proBar.appendChild(mkProBtn('Case Sheet PDF', 'casesheet', async () => { const csPdf = await window.JRNPro.buildCaseSheetPdf(r); window.JRNPro.triggerDownload(csPdf.blob, csPdf.filename); toast('A4 Case Sheet PDF downloaded'); }));
+      proBar.appendChild(mkProBtn('Before / After', 'compare', async () => {
+        const imgIdx = r.files.findIndex(f => /^image\//.test(f.type));
+        const afterUrl = r.urls[imgIdx] || mkUrl(r.files[imgIdx]);
+        const origF = (A.state.images[imgIdx] && A.state.images[imgIdx].file) || r.origFiles[imgIdx];
+        const beforeUrl = origF ? mkUrl(origF) : afterUrl;
+        window.JRNPro.openCompareModal(beforeUrl, afterUrl, r.files[imgIdx].name);
+      }));
+    }
+    proBar.appendChild(mkProBtn('Metadata Proof', 'meta', async () => {
+      const origF = (A.state.images[0] && A.state.images[0].file) || r.origFiles[0] || null;
+      await window.JRNPro.openMetadataProofModal(origF, r.files[0]);
+    }));
+    const cleanPdfs = r.files.filter(f => f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '')));
+    const cleanImgs = r.files.filter(f => f && /^image\//.test(f.type || ''));
+    if (window.JRNPower && cleanPdfs.length >= 1) {
+      const vBtn = mkProBtn('Verify 0-Text PDF', 'verify-pdf', async () => {
+        const res = await window.JRNPower.verifyZeroTextPdf(cleanPdfs[0]);
+        if (res.ok) {
+          vBtn.classList.add('verified');
+          vBtn.dataset.verifiedText = '0';
+          toast('Verified: 0 selectable text chars across ' + res.pageCount + ' page(s)');
+        } else {
+          toast('Warning: ' + res.totalChars + ' text chars detected');
+        }
+      });
+      proBar.appendChild(vBtn);
+    }
+    if (window.JRNPower && cleanPdfs.length >= 2) {
+      proBar.appendChild(mkProBtn('Merge PDFs', 'merge-pdfs', async () => {
+        const m = await window.JRNPower.mergeCleanPdfs(cleanPdfs);
+        window.JRNPro.triggerDownload(m.blob, m.filename);
+        toast('Merged ' + m.sourceCount + ' PDFs (' + m.pageCount + ' pages)');
+      }));
+    }
+    if (window.JRNPower && cleanImgs.length >= 2) {
+      proBar.appendChild(mkProBtn('Clone Mask to All', 'clone-mask', async () => {
+        const res = window.JRNPower.cloneMaskToBatch();
+        toast(res.ok ? ('Applied ' + res.sourceBoxes + ' box(es) to ' + res.updatedImages + ' image(s)') : (res.reason || 'Nothing to clone'));
+      }));
+    }
+    if (r.origFiles && r.origFiles.length) {
+      proBar.appendChild(mkProBtn('Re-run', 'rerun', async () => { addToTray(r.origFiles); send(); }));
+    }
+    b.appendChild(proBar);
+  }
   r.linkLine = el('p', 'c-linkline'); r.linkLine.hidden = true; row.appendChild(r.linkLine);
   renderReply(r);
   logEl.appendChild(row); latest = r; T.replies.push(r); scrollEnd(true);
@@ -402,6 +479,7 @@ function openPdfReview(r, ps) {
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
 async function makeZip(files) {   // stored (no compression: JPEG, MP4 and GIF are already compressed)
+  if (!files || !files.length) throw new Error('No files to zip.');
   const enc = new TextEncoder(), parts = [], cen = [], used = new Set(), d = new Date();
   const dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF, dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
   let off = 0, cenSize = 0;

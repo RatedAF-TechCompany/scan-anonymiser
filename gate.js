@@ -1,6 +1,6 @@
-/* JustRemoveNames: email gate for batches of 2+ clean copies (v25).
+/* JustRemoveNames: email gate for bulk batches of 6+ clean copies (1-5 files stay free with no email) (v25).
    Self-contained: injects its own Moremi-styled dialog and CSS. chat.js calls four small hooks:
-     JRNGate.locked(r)      true when this reply is a batch of 2+ and this browser has not verified its email yet
+     JRNGate.locked(r)      true when this reply is a bulk batch of 6+ and this browser has not verified its email yet
      JRNGate.preview(file)  -> Promise<canvas>: a small, blurred copy of a clean image (the full-res blob URL is never put in the page)
      JRNGate.hold(r)        after a locked reply is drawn: marks it and opens the popup once concealment has finished
      JRNGate.require(r, fn) runs fn now if unlocked, otherwise opens the popup (the action is not run)
@@ -21,7 +21,7 @@ function readVerified() {
 }
 const isVerified = () => !!readVerified();
 function saveVerified(v) { verifiedMem = v; try { localStorage.setItem(KEY, JSON.stringify(v)); } catch {} }
-const locked = r => !!(r && r.files && r.files.length >= 2 && !isVerified());
+const locked = r => !!(r && r.files && r.files.length > 5 && !isVerified());
 
 // ---------- blurred previews ----------
 async function preview(file) {

@@ -508,7 +508,7 @@ button.pri:not(:disabled):active{background:var(--blue-d);color:#fff}
 body:not(.has-images) main{margin-top:-24px;position:relative;z-index:1}
 #drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:300px;padding:40px 24px;text-align:center;background:#fff;border:1px dashed var(--blue);border-radius:var(--r-card);box-shadow:0 12px 40px rgb(11 65 205 / .08);transition:background .2s var(--ease),box-shadow .2s var(--ease)}
 #drop .c{display:none}
-@media (hover:hover){#drop:hover{background:#F6F9FF}}
+@media (hover:hover){#drop:hover{background:#EFE9DC}}
 #drop.drag,#drop:active{background:var(--tint);border-style:solid}
 
 /* ---------- v11: drag and drop ---------- */
@@ -542,7 +542,7 @@ body.has-images .sect,body.has-images .steps,body.has-images .share-band{display
 @media (max-width:420px){.klist{grid-template-columns:1fr}}
 
 /* illustration: a stylised scan screen, names covered, measurements kept */
-.demo{position:relative;border-radius:var(--r-card);background:linear-gradient(135deg,#DDEBFF,#E8F0FF 60%,#F6F9FF);padding:clamp(20px,4vw,40px)}
+.demo{position:relative;border-radius:var(--r-card);background:linear-gradient(135deg,#DFF0DF,#FAF5EA 60%,#F3EDE0);padding:clamp(20px,4vw,40px)}
 .scan{position:relative;aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:#0E1626;color:#EAF0FF;font-size:clamp(.625rem,1.3vw,.8125rem);font-weight:500;letter-spacing:.02em}
 .scan .fan{position:absolute;left:50%;top:26%;width:70%;aspect-ratio:1/.8;transform:translateX(-50%);clip-path:polygon(50% 0,100% 100%,0 100%);border-radius:0 0 50% 50%/0 0 30% 30%;background:radial-gradient(ellipse at 50% 0,#9FB4D8 0%,#4A5F86 55%,#1B2842 100%);opacity:.9}
 .scan .lbl{position:absolute;display:flex;gap:.6em;align-items:center}
@@ -667,7 +667,7 @@ body .jrn-share-x:hover{background:var(--tint);color:var(--blue)}
 body .jrn-share-msg{color:var(--body);font-size:1rem;line-height:1.55}
 body .jrn-share-bar{height:4px;border-radius:2px;background:var(--tint2)}
 body .jrn-share-bar>i{background:var(--blue)}
-body .jrn-share-url{border-radius:0;font-family:inherit;font-size:1rem;font-weight:400;border:1px solid var(--rule);background:#F6F9FF;color:var(--ink);min-height:52px}
+body .jrn-share-url{border-radius:0;font-family:inherit;font-size:1rem;font-weight:400;border:1px solid var(--rule);background:#FAF5EA;color:var(--ink);min-height:52px}
 body .jrn-share-btn{border:1px solid var(--blue);border-radius:0;background:#fff;color:var(--blue);font:400 1rem inherit;font-family:inherit;letter-spacing:0}
 @media (hover:hover){body .jrn-share-btn:hover{background:var(--tint)}}
 body .jrn-share-btn.jrn-share-pri{background:var(--blue);color:#fff;font-weight:500}
@@ -682,7 +682,7 @@ footer.notesfoot .notes{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 4
 @media (max-width:760px){footer.notesfoot .notes{grid-template-columns:minmax(0,1fr)}}
 .notes code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.875em;background:var(--tint);padding:1px 6px}
 body:not(.has-images) footer.notesfoot,body footer.sitefoot{display:block}
-footer.sitefoot{margin-top:96px;background:#F4F6FA;border-top:1px solid var(--hair);grid-column:auto}
+footer.sitefoot{margin-top:96px;background:#FAF5EA;border-top:1px solid var(--hair);grid-column:auto}
 body.has-images footer.sitefoot{margin-top:0}
 footer.sitefoot .in{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 32px;max-width:var(--page);margin:0 auto;padding:32px max(var(--side),env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(var(--side),env(safe-area-inset-left));color:var(--grey);font-size:.9375rem;border:0}
 footer.sitefoot a{display:inline-flex;align-items:center;min-height:44px;color:var(--blue);text-decoration:none;font-size:1rem}
@@ -1226,6 +1226,7 @@ input.c-pill:focus-visible{outline:none}
         <a href="guides/">All guides</a>
         <a href="examples/">Examples</a>
         <a href="for-clinics/">For clinics &amp; DPOs</a>
+        <a href="pricing/">Pricing &amp; Compare</a>
         <a href="mailto:hello@justremovenames.com">Contact</a>
         <button type="button" id="cClear">Clear chat</button>
       </nav>
@@ -1634,6 +1635,10 @@ function isCovered(img, r, rects) {
   return true;
 }
 function assess(img) {
+  if (window.JRNPro && typeof window.JRNPro.applyWatchlistsToDets === 'function') {
+    const allT = !!(document.getElementById('cAllText') && document.getElementById('cAllText').checked);
+    window.JRNPro.applyWatchlistsToDets(img.dets, allT);
+  }
   const L = layoutOf(img), fixed = [...bandRects(L.bands), ...L.boxes], all = maskRects(img);
   let outside = 0, uncovered = 0, unread = 0; const banded = bandRects(L.bands).length > 0;
   for (const d of img.dets) {
@@ -1836,6 +1841,9 @@ async function decodeDicom(bytes, hasPreamble, explicitVR) {
     if (duration > VIDEO_MAX_S + 0.5) throw new Error(`This cine loop is ${fmtT(duration)} long. Loops up to ${fmtT(VIDEO_MAX_S)} work.`);
     return {kind: 'VIDEO', sub: 'DICOM', burned: burned === 'YES', canvas: await frame(0), duration, cine: {n: nFrames, fps, frame}, tags,
       note: `DICOM cine ${cols}×${rows}, ${nFrames} frames at ${Math.round(fps * 10) / 10} fps (${fmtT(duration)}), ${tsName}. No DICOM tags are carried into the output. Saves as an MP4 of at most 1280×720. Safe mode: any text that isn't clearly a measurement or label is covered.`};
+  }
+  if (window.JRNPro && typeof window.JRNPro.recordDicomScrub === 'function') {
+    window.JRNPro.recordDicomScrub(file.name || 'scan.dcm', Object.keys(tags || {}));
   }
   return {kind: 'DICOM', note: `DICOM ${cols}×${rows}, ${tsName}. No DICOM tags are carried into the output.`, burned: burned === 'YES', canvas: await frame(0), tags};
 }
@@ -2798,7 +2806,11 @@ function renderOutput(img, maxSide) {   // maxSide: optional cheap, downscaled s
   const x = c.getContext('2d'); x.drawImage(img.canvas, 0, 0, W, H); x.fillStyle = '#000';
   for (const r of maskRects(img)) {
     const x0 = Math.floor(r.x * W), y0 = Math.floor(r.y * H), x1 = Math.ceil((r.x + r.w) * W), y1 = Math.ceil((r.y + r.h) * H);
-    x.fillRect(x0, y0, x1 - x0, y1 - y0);
+    if (window.JRNPro && typeof window.JRNPro.paintRedactionRect === 'function') {
+      window.JRNPro.paintRedactionRect(x, x0, y0, x1 - x0, y1 - y0);
+    } else {
+      x.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
   }
   let out = c, ox = 0, oy = 0, padX = 0, padY = 0;
   if (L.crop) {
@@ -3820,7 +3832,7 @@ function resetApp() {
   renderThumbs(); refreshAll();
 }
 let ready = null;   // files already made but not yet handed over (iOS wants a fresh tap after a long video encode)
-const layoutSig = () => JSON.stringify([state.images.map(i => [i.id, maskRects(i), layoutOf(i).crop, (i.ann || []).map(a => [a.type, a.x, a.y, a.x1, a.y1, a.x2, a.y2, a.text])]), settings.wm, settings.out]);
+const layoutSig = () => JSON.stringify([state.images.map(i => [i.id, maskRects(i), layoutOf(i).crop, (i.ann || []).map(a => [a.type, a.x, a.y, a.x1, a.y1, a.x2, a.y2, a.text])]), settings.wm, settings.out, window.JRNPro ? [JRNPro.getConfig().redactionStyle, JRNPro.getConfig().outputFormat, JRNPro.getConfig().filenameTemplate, JRNPro.getConfig().alwaysBlock, JRNPro.getConfig().alwaysPreserve] : null]);
 async function downloadAll(e) {
   const done = tapStart('download-images', e);
   const btn = $('bDownload'), lbl = $('bDownloadLbl');
@@ -3840,7 +3852,15 @@ async function downloadAll(e) {
         const gif = useGif(img);
         files.push(await (gif ? encodeGif : encodeVideo)(img, p => { if (lbl) lbl.textContent = `Making ${gif ? 'GIF' : 'video'} ${pre}${Math.round(p * 100)}%`; }));
       } else {
-        files.push(new File([await toJpeg(renderOutput(img))], img.outName, {type: 'image/jpeg', lastModified: 0}));
+        { const oc = renderOutput(img); try {
+          if (window.JRNPro && typeof window.JRNPro.encodeCanvas === 'function') {
+            const enc = await window.JRNPro.encodeCanvas(oc);
+            const fname = window.JRNPro.formatFilename(img.name || img.outName, i, enc.spec.ext);
+            files.push(new File([enc.blob], fname, {type: enc.spec.mime, lastModified: 0}));
+          } else {
+            files.push(new File([await toJpeg(oc)], img.outName, {type: 'image/jpeg', lastModified: 0}));
+          }
+        } finally { releaseCanvas(oc); } }
         if (lbl) lbl.textContent = `Preparing ${i + 1} of ${n}…`;
       }
     }
@@ -3885,7 +3905,15 @@ async function makeOutputs(lbl, verb) {
   for (let i = 0; i < n; i++) {
     const img = state.images[i];
     if (isVid(img)) { const gif = useGif(img); files.push(await (gif ? encodeGif : encodeVideo)(img, p => { lbl.textContent = `${verb} ${Math.round(p * 100)}%`; })); }
-    else { const oc = renderOutput(img); try { files.push(new File([await toJpeg(oc)], img.outName, {type: 'image/jpeg', lastModified: 0})); } finally { releaseCanvas(oc); } }
+    else { const oc = renderOutput(img); try {
+      if (window.JRNPro && typeof window.JRNPro.encodeCanvas === 'function') {
+        const enc = await window.JRNPro.encodeCanvas(oc);
+        const fname = window.JRNPro.formatFilename(img.name || img.outName, i, enc.spec.ext);
+        files.push(new File([enc.blob], fname, {type: enc.spec.mime, lastModified: 0}));
+      } else {
+        files.push(new File([await toJpeg(oc)], img.outName, {type: 'image/jpeg', lastModified: 0}));
+      }
+    } finally { releaseCanvas(oc); } }
   }
   window.__lastFiles = files; outCache = {sig, files}; return outCache;
 }
@@ -3936,6 +3964,8 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !wind
 <script src="drive.js"></script>
 <script src="ev.js"></script>
 <script src="gate.js"></script>
+<script src="pro-features.js"></script>
+<script src="power-suite.js"></script>
 <script src="pdf-anonymiser.js"></script>
 <script src="chat.js"></script>
 <script src="motion.js" defer></script>
