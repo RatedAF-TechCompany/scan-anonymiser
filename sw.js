@@ -1,7 +1,7 @@
 /* Scan Anonymiser service worker: makes the app work offline.
    It only ever caches and serves this folder's own files (same origin). It never fetches anything else and never sees your scans:
    pictures are opened from your device into page memory and are not requests. */
-const CACHE = 'scan-anonymiser-v2-20261225b';
+const CACHE = 'scan-anonymiser-v2-20261226a';
 const FILES = [
   "./",
   "./alltext.js",
