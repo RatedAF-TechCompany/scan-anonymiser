@@ -233,7 +233,9 @@
     });
   };
   const isAlpha = t => /^[A-Za-z][A-Za-z'’\-.]*[A-Za-z.]?$/.test(String(t).replace(/[,;:]$/, ''));
-  const isCapWord = t => { const s = String(t).replace(/[,;:.]+$/, ''); return /^[A-Z][A-Za-z'’\-]{1,}$/.test(s); };
+  const isInvCaps = t => { const s = String(t).replace(/[,;:.]+$/, ''); return /^[a-z]{1,2}[A-Z]{2,}[A-Za-z'’\-]*$/.test(s); };
+  const isNameCase = t => /^[A-Z]/.test(String(t)) || isInvCaps(t);
+  const isCapWord = t => { const s = String(t).replace(/[,;:.]+$/, ''); return /^[A-Z][A-Za-z'’\-]{1,}$/.test(s) || isInvCaps(s); };
   const isInitial = t => /^[A-Z]\.?$/.test(String(t).replace(/,$/, ''));
   const digits = t => (String(t).match(/\d/g) || []).length;
   const letters = t => (String(t).match(/[A-Za-z]/g) || []).length;
@@ -442,8 +444,9 @@
       const k = toks[i], nx = toks[i + 1]; if (!nx) continue;
       if (k.tag || nx.tag && !(nx.tag === 'LABEL' && isInitial(nx.t))) continue;
       const a = k.t, b = nx.t, ac = a.replace(/[,.]$/, ''), bc = b.replace(/[,.]$/, '');
-      const pair = (isCapWord(a) && isInitial(b) && /^[A-Z][a-zA-Z]{2,}/.test(a)) || (isInitial(a) && isCapWord(b) && bc.length >= 3) ||
-                   (/,$/.test(a) && isCapWord(a) && isCapWord(b));
+      const pair = (isCapWord(a) && isInitial(b) && isNameCase(a) && ac.length >= 3) || (isInitial(a) && isCapWord(b) && bc.length >= 3) ||
+                   (/,$/.test(a) && isCapWord(a) && isCapWord(b)) ||
+                   (strict && /,$/.test(b) && isCapWord(a) && isCapWord(b) && (ac.length >= 3 || bc.length >= 3));
       if (pair && !inKeep(ac) && !(isCapWord(b) && !isInitial(b) && inKeep(bc)) && !isBrand(ac) && !isBrand(bc) && !(isEnglish(ac) && isEnglish(bc))) { k.tag = nx.tag = 'NAME'; k.strong = nx.strong = true; k.why = nx.why = 'person-pattern'; }
     }
     // v15: 'surname, firstname' typed in lower case: a name when neither word is everyday English or a dictionary word
@@ -455,7 +458,7 @@
     }
     // two or more unknown capitalised words in a row: a name (not inside the scan itself, where text is annotation)
     for (let i = 0; i < n; ) {
-      let j = i; while (j < n && !toks[j].tag && isAlpha(toks[j].t) && /^[A-Z]/.test(toks[j].t) && bare(toks[j].t).length >= 2 && hasVowel(toks[j].t) && !NAME_STOP.has(bare(toks[j].t)) && !(j === i && /^(PT|PAT)$/.test(bare(toks[j].t)))) j++;
+      let j = i; while (j < n && !toks[j].tag && isAlpha(toks[j].t) && isNameCase(toks[j].t) && bare(toks[j].t).length >= 2 && hasVowel(toks[j].t) && !NAME_STOP.has(bare(toks[j].t)) && !(j === i && /^(PT|PAT)$/.test(bare(toks[j].t)))) j++;
       if (j - i >= 2) {
         const run = toks.slice(i, j), ls = run.map(k => bare(k.t).length), known = run.some(k => NAMES.has(bare(k.t)) && !KEEP.has(bare(k.t)));
         const everyday = run.every(k => isEnglish(k.t));                                   // v15: 'Examination Gloves', 'Powder Free' are not names
@@ -472,7 +475,7 @@
       if (/^\d{1,5}$/.test(k.u)) { k.tag = 'MEAS'; k.why = 'number'; continue; }                  // depth ticks, settings, counters: never identifiers on their own
       if (bt.length <= 1) { k.tag = 'MEAS'; k.why = 'glyph'; continue; }
       if (bt.length >= 3 && bt.length <= 4 && /^[A-Z]+$/.test(bt) && !NAMES.has(bt) && KEEP_LONG.some(w => w.startsWith(bt) || w.endsWith(bt))) { k.tag = 'LABEL'; k.why = 'label-fragment'; continue; }   // 'NEY' from a half-read 'KIDNEY'
-      if (isAlpha(k.t) && /^[A-Z]/.test(k.t)) {
+      if (isAlpha(k.t) && isNameCase(k.t)) {
         const nm = NAMES.has(bt) && !KEEP.has(bt);
         if (nm && bt.length >= 3) { k.tag = 'NAME'; k.strong = false; k.why = 'name-list'; continue; }
         const ki = toks.indexOf(k), dictWord = q => q && !q.strong && !REDACT.has(q.tag) && (q.tag === 'LABEL' || isEnglish(q.t) || inKeep(q.t)), dictBefore = ki >= 2 && dictWord(toks[ki - 1]) && dictWord(toks[ki - 2]);   // v15: 'Complete Male Abdominal Itra' (Ultra, cut off)

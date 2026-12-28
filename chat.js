@@ -262,16 +262,18 @@ async function run(m) {
         ty.set(n > 1 ? 'Removing names… ' + Math.min(n, done + 1) + ' of ' + n : 'Removing names…' + (r && r.progress > 0.02 ? ' ' + Math.round(r.progress * 100) + '%' : ''));
         await sleep(200);
       }
+      if (bp.aborted && A.cancelOcr) A.cancelOcr();
       errs = errTexts();
       imgs = A.state.images.slice();
-      if (imgs.length && m.allText) { applyAllText(imgs); if (window.JRNAllText) await JRNAllText.sweepAll(imgs); }   // v20
-      const hardFailedIdx = new Set(imgs.map((im, i) => (im.ocr === 'failed' || (im.ocrFailed && !im.dets.some(d => d.on))) ? i : -1).filter(i => i >= 0));
-      if (imgs.length && hardFailedIdx.size < imgs.length) {
-        ty.set(imgs.some(i => i.kind === 'VIDEO') ? 'Making the clean copies…' : 'Almost done…');
+      const canExp = im => (A.canExportImage ? A.canExportImage(im) : (im.ocr === 'done' && !im.ocrFailed));
+      const exportableImgs = imgs.filter(canExp);
+      if (exportableImgs.length && m.allText) { applyAllText(exportableImgs); if (window.JRNAllText) await JRNAllText.sweepAll(exportableImgs); }   // v20
+      if (exportableImgs.length) {
+        ty.set(exportableImgs.some(i => i.kind === 'VIDEO') ? 'Making the clean copies…' : 'Almost done…');
         const rawOut = await A.makeOutputs({set textContent(v) { ty.set(String(v)); }, get textContent() { return ''; }}, 'Making the clean copy');
-        if (rawOut && rawOut.files) {
+        if (rawOut && rawOut.files && rawOut.files.length) {
           outSig = rawOut.sig;
-          outFiles = rawOut.files.filter((_, i) => !hardFailedIdx.has(i));
+          outFiles = rawOut.files.slice();
         }
       }
     }
@@ -296,7 +298,7 @@ async function run(m) {
     await deleteSent(m);
     ty.row.remove();
     if (out && out.files && out.files.length) { try { window.jrnEv && jrnEv('clean'); } catch (e) {} }   // analytics: anonymous count only
-    reply(out, imgs, allErrs, m.allText);
+    reply(out, imgs, allErrs, m.allText, bp.aborted);
   } catch (e) {
     console.error(e);
     logEl.querySelectorAll('[data-msg="typing"]').forEach(r => r.remove());
@@ -332,32 +334,36 @@ function summary(r) {
   if (r.allZeroCovered) return 'No names, IDs or dates were detected on ' + (n === 1 ? 'this ' + what : 'these ' + what) + '. Check carefully and tap Edit to cover anything by hand.';
   return n + ' ' + what + ' cleaned. Names, IDs and dates are covered; measurements stay. Check ' + (n === 1 ? 'it' : 'each one') + ' before you share.';
 }
-function reply(out, imgs, errs, allT) {
+function reply(out, imgs, errs, allT, cancelled) {
   const row = el('div', 'c-row in'); row.dataset.msg = 'reply';
   const b = el('div', 'c-bub c-in'); row.appendChild(b);
-  const hardFailed = imgs.map((im, i) => (im.ocr === 'failed' || (im.ocrFailed && !im.dets.some(d => d.on))) ? i + 1 : 0).filter(Boolean);
-  const softFailed = imgs.map((im, i) => (im.ocrFailed && im.ocr !== 'failed' && im.dets.some(d => d.on)) ? i + 1 : 0).filter(Boolean);
-  const zeroCovered = imgs.map((im, i) => (im.ocr === 'done' && !im.ocrFailed && !im.dets.some(d => d.on)) ? i + 1 : 0).filter(Boolean);
+  const canExp = im => (A.canExportImage ? A.canExportImage(im) : (im.ocr === 'done' && !im.ocrFailed));
+  const hardFailed = imgs.map((im, i) => (!canExp(im) && (im.ocr === 'failed' || im.ocrFailed)) ? i + 1 : 0).filter(Boolean);
+  const unfinished = imgs.map((im, i) => (!canExp(im) && im.ocr !== 'failed' && !im.ocrFailed) ? i + 1 : 0).filter(Boolean);
+  const skippedCount = hardFailed.length + unfinished.length;
+  const zeroCovered = imgs.map((im, i) => (canExp(im) && im.ocr === 'done' && !im.ocrFailed && !im.dets.some(d => d.on)) ? i + 1 : 0).filter(Boolean);
   if (!out || !out.files.length) {
-    const msg = hardFailed.length
-      ? "I couldn't run the text reader on " + (hardFailed.length === 1 ? 'that scan' : 'those scans') + ', so nothing was redacted and no files were returned. Refresh the page and try again, or tap Edit to cover names by hand.'
-      : (errs.length ? "I couldn't open " + (errs.length === 1 ? 'that file' : 'those files') + '.' : 'Nothing to clean.');
+    const msg = cancelled && unfinished.length && !hardFailed.length
+      ? 'Cancelled before cleaning finished, so no files were returned. Send them again, or tap Edit to cover names by hand.'
+      : hardFailed.length
+        ? "I couldn't finish reading text on " + (hardFailed.length === 1 ? 'that scan' : 'those scans') + ', so nothing was returned as cleaned. Refresh the page and try again, or tap Edit to cover names by hand.'
+        : (errs.length ? "I couldn't open " + (errs.length === 1 ? 'that file' : 'those files') + '.' : 'Nothing to clean.');
     b.appendChild(el('p', 'c-txt', esc(msg)));
     errs.forEach(e => b.appendChild(el('p', 'c-note', esc(e))));
     const meta = el('div', 'c-meta');
-    if (hardFailed.length && imgs.length) {
+    if ((hardFailed.length || unfinished.length) && imgs.length) {
       const edBtn = el('button', 'c-edit', ic('i-pencil') + '<span>Edit</span>'); edBtn.type = 'button'; edBtn.onclick = () => openEditor(0);
       meta.appendChild(edBtn);
     }
     meta.appendChild(el('span', '', hhmm())); b.appendChild(meta);
     logEl.appendChild(row); scrollEnd(true); return;
   }
-  const allZeroCovered = imgs.length > 0 && !(out.pdfSessions && out.pdfSessions.length) && zeroCovered.length === imgs.length - hardFailed.length && zeroCovered.length > 0;
+  const allZeroCovered = imgs.length > 0 && !(out.pdfSessions && out.pdfSessions.length) && zeroCovered.length === imgs.length - skippedCount && zeroCovered.length > 0;
   const r = {row, bub: b, files: out.files, origFiles: out.origFiles || [], pdfSessions: out.pdfSessions || [], pdfs: out.pdfSessions || [], sig: out.sig, urls: [], editable: true, link: null, busy: false, allText: !!allT, allZeroCovered};
   r.grid = el('div'); b.appendChild(r.grid);
   r.txt = el('p', 'c-txt'); b.appendChild(r.txt);
-  if (hardFailed.length) b.appendChild(el('p', 'c-note', esc("I couldn't redact " + (hardFailed.length === 1 ? 'scan ' + hardFailed[0] : 'scans ' + hardFailed.join(', ')) + ', so ' + (hardFailed.length === 1 ? 'it was' : 'they were') + ' left out instead of returned unredacted. Tap Edit to cover them by hand.')));
-  if (softFailed.length) b.appendChild(el('p', 'c-note', esc("The text reader couldn't run on " + (softFailed.length === 1 ? 'scan ' + softFailed[0] : 'scans ' + softFailed.join(', ')) + ', so the simpler bright-mark detector was used. Check carefully before you share.')));
+  if (hardFailed.length) b.appendChild(el('p', 'c-note', esc("I couldn't finish reading text on " + (hardFailed.length === 1 ? 'scan ' + hardFailed[0] : 'scans ' + hardFailed.join(', ')) + ', so ' + (hardFailed.length === 1 ? 'it was' : 'they were') + ' left out instead of returned unredacted. Tap Edit to cover them by hand.')));
+  if (unfinished.length) b.appendChild(el('p', 'c-note', esc((cancelled ? 'Cancelled before finishing ' : "Couldn't finish ") + (unfinished.length === 1 ? 'scan ' + unfinished[0] : 'scans ' + unfinished.join(', ')) + ', so ' + (unfinished.length === 1 ? 'it was' : 'they were') + ' left out instead of returned unredacted. Tap Edit to cover them by hand.')));
   if (zeroCovered.length && !allZeroCovered) b.appendChild(el('p', 'c-note', esc("No names, IDs or dates were detected on " + (zeroCovered.length === 1 ? 'scan ' + zeroCovered[0] : 'scans ' + zeroCovered.join(', ')) + '. Check carefully or tap Edit to cover anything by hand.')));
   errs.forEach(e => b.appendChild(el('p', 'c-note', esc(e))));
   const meta = el('div', 'c-meta');
@@ -633,7 +639,12 @@ async function closeEditor() {
   try { if (edOpener && edOpener.isConnected) edOpener.focus({preventScroll: true}); } catch {}
   const r = latest;
   if (r && r.allText && !busy && A.state.images.length) applyAllText(A.state.images); if (window.JRNAllText) A.state.images.forEach(i => { for (const d of i.dets) if (d.src === 'alltext') d.on = true; });   // v20: edits in the editor never uncover text of an all-text batch
-  if (!busy && r && r.editable && A.state.images.length && A.layoutSig() !== r.sig) await regen(r);
+  const curSig = A.layoutSig() + '|ex:' + A.state.images.map(im => (A.canExportImage ? A.canExportImage(im) : (im.ocr === 'done' && !im.ocrFailed)) ? '1' : '0').join('');
+  if (!busy && r && r.editable && A.state.images.length && curSig !== r.sig) await regen(r);
+  else if (!busy && !r && A.state.images.length && A.state.images.some(im => A.canExportImage && A.canExportImage(im))) {
+    const out = await A.makeOutputs({set textContent(v) {}, get textContent() { return ''; }}, 'Making the clean copy');
+    if (out && out.files && out.files.length) reply({sig: out.sig, files: out.files, pdfSessions: [], origFiles: []}, A.state.images.slice(), [], false, false);
+  }
 }
 async function regen(r) {
   const cover = el('div', 'c-busy', 'Updating…'); r.bub.appendChild(cover);

@@ -1601,7 +1601,8 @@ const state = { images: [], pending: [], sel: -1, mode: 'box', preview: false, g
 const catOn = cat => cat === 'clinic' ? state.redact.clinic : cat === 'sonographer' ? state.redact.sonographer : true;   // v12: patient identifiers are always on
 let downloadBusy = false, exportUrls = [], outCache = null, shareBusy = false;
 function shareLinkReady() {
-  if (!window.JRNShare || !JRNShare.doneFor || !outCache || outCache.sig !== layoutSig()) return false;
+  const curSig = layoutSig() + '|ex:' + state.images.map(im => canExportImage(im) ? '1' : '0').join('');
+  if (!window.JRNShare || !JRNShare.doneFor || !outCache || outCache.sig !== curSig || !outCache.files.length) return false;
   return JRNShare.doneFor(outCache.files);
 }
 let uid = 0;
@@ -2016,6 +2017,27 @@ function queueOcr(imgs) {
   for (const i of imgs) if (!ocrQueue.includes(i)) { i.ocr = 'queued'; i.progress = 0; ocrQueue.push(i); }
   renderThumbBadgesOnly(); if (cur() && imgs.includes(cur())) renderStatus(); pumpOcr();
 }
+function cancelOcr() {
+  while (ocrQueue.length) {
+    const i = ocrQueue.shift();
+    if (i && i.ocr === 'queued') { i.ocr = 'cancelled'; i.progress = 0; }
+  }
+  renderThumbBadgesOnly(); renderStatus();
+}
+function isManuallyEdited(img) {
+  if (!img) return false;
+  if (img.userEdited) return true;
+  const L = layoutOf(img);
+  if (L && L.boxes && L.boxes.length > 0) return true;
+  if (L && L.bands && (L.bands.top > 0 || L.bands.bottom > 0 || L.bands.left > 0 || L.bands.right > 0)) return true;
+  if (img.dets && img.dets.some(d => d.user)) return true;
+  return false;
+}
+function canExportImage(img) {
+  if (!img) return false;
+  if (img.ocr === 'done' && !img.ocrFailed) return true;
+  return isManuallyEdited(img);
+}
 async function pumpOcr() {
   if (ocrBusy) return; ocrBusy = true;
   while (ocrQueue.length) {
@@ -2331,37 +2353,45 @@ async function findText(img) {
   let heur = settings.ocr.heur ? heurAll : [];
   if (heur.length) { img.dets = buildDets(img, [], heur); firstBoxes(img); live(img); }
   img.progress = 0.12; updateProgress(img);
-  try {
-    if (window.__forceOcrFail) throw new Error('OCR disabled for testing');
-    const res = await readWords(img, ocrPasses(img), (k, n, words, weak) => {
-      wordCount = Math.max(wordCount, words.length + weak.length);
-      spans = spansFor(img, words, weak); img.dets = buildDets(img, spans, heur); firstBoxes(img);   // boxes appear as each pass finishes
-      img.progress = 0.12 + 0.88 * (k + 1) / n; live(img);
-    }, {img, base: 0.12, span: 0.88});
-    wordCount = Math.max(wordCount, res.words.length + res.weak.length);
-    if (wordCount === 0) {
-      let hasHeaderInk = heurAll.length > 0;
-      if (!hasHeaderInk && img.canvas && img.w >= 80 && img.h >= 80) {
-        try {
-          const sw = Math.min(240, img.w), sh = Math.max(16, Math.round(img.h * 0.16 * (sw / img.w)));
-          const tc = scaledCanvas(img.canvas, sw, Math.max(1, Math.round(img.h * (sw / img.w))));
-          try {
-            const topD = tc.x.getImageData(0, 0, sw, sh).data;
-            let bright = 0;
-            for (let i = 0; i < topD.length; i += 4) if (Math.max(topD[i], topD[i+1], topD[i+2]) > 95) bright++;
-            if (bright >= 12) hasHeaderInk = true;
-          } finally { releaseCanvas(tc.c); }
-        } catch {}
-      }
-      if (hasHeaderInk) throw new Error('Text reader returned no words');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    ocrError = null; spans = []; wordCount = 0;
+    if (attempt > 0) {
+      resetWorker();
+      img.progress = 0.12; updateProgress(img);
     }
-    if (heur.length && spans) { try { await verifyMarks(img, heur, spans); img.dets = buildDets(img, spans, heur); firstBoxes(img); live(img); } catch (e) { console.error(e); } }
-  } catch (e) { ocrError = e; }
+    try {
+      if (window.__forceOcrFail) throw new Error('OCR disabled for testing');
+      const res = await readWords(img, ocrPasses(img), (k, n, words, weak) => {
+        wordCount = Math.max(wordCount, words.length + weak.length);
+        spans = spansFor(img, words, weak); img.dets = buildDets(img, spans, heur); firstBoxes(img);   // boxes appear as each pass finishes
+        img.progress = 0.12 + 0.88 * (k + 1) / n; live(img);
+      }, {img, base: 0.12, span: 0.88});
+      wordCount = Math.max(wordCount, res.words.length + res.weak.length);
+      if (wordCount === 0) {
+        let hasHeaderInk = heurAll.length > 0;
+        if (!hasHeaderInk && img.canvas && img.w >= 80 && img.h >= 80) {
+          try {
+            const sw = Math.min(240, img.w), sh = Math.max(16, Math.round(img.h * 0.16 * (sw / img.w)));
+            const tc = scaledCanvas(img.canvas, sw, Math.max(1, Math.round(img.h * (sw / img.w))));
+            try {
+              const topD = tc.x.getImageData(0, 0, sw, sh).data;
+              let bright = 0;
+              for (let i = 0; i < topD.length; i += 4) if (Math.max(topD[i], topD[i+1], topD[i+2]) > 95) bright++;
+              if (bright >= 12) hasHeaderInk = true;
+            } finally { releaseCanvas(tc.c); }
+          } catch {}
+        }
+        if (hasHeaderInk) throw new Error('Text reader returned no words');
+      }
+      if (heur.length && spans) { try { await verifyMarks(img, heur, spans); img.dets = buildDets(img, spans, heur); firstBoxes(img); live(img); } catch (e) { console.error(e); } }
+      break;
+    } catch (e) { ocrError = e; }
+  }
   if (ocrError) {
     img.ocrFailed = true;
     heur = heurAll; img.dets = buildDets(img, spans, heur, true); firstBoxes(img);
-    img.ocrMsg = 'Text reader could not start (' + (ocrError.message || ocrError) + '). Used the simpler bright-mark detector instead.';
-    if (!img.dets.some(d => d.on)) throw ocrError;
+    img.ocrMsg = 'Text reader could not finish (' + (ocrError.message || ocrError) + '). Tap Edit to cover names by hand.';
+    throw ocrError;
   }
 }
 
@@ -2762,16 +2792,43 @@ function headerRepair(img, dets) {
       if (pc.ident) break;
     }
   }
+  // upward stacked continuation: a plain-word patient name in the top header directly above a covered alphanumeric patient/exam ID
+  // (e.g. 'jANE DOE,' above 'EX-0001-2025-01-15') joins as patient identity
+  for (const rn of runs) for (const pc of rn.pieces) {
+    if (pc.ident || !pc.length || rn.L.cy >= 0.12 * H) continue;
+    const txt = pc.map(d => String(d.text || '').trim()).join(' ');
+    if (!/^[A-Za-z][A-Za-z ,.'\-]+$/.test(txt) || txt.replace(/[^A-Za-z]/g, '').length < 3) continue;
+    if (pc.some(d => hrClinical(d, rn.hasMaker) || hrMachine(String(d.text || '').trim(), true) || hrLogo(d.text) || hrLabel(d)) || HR_FACWORD.test(txt)) continue;
+    const rs = pc.map(R), b = {x0: Math.min(...rs.map(r => r.x)), y0: Math.min(...rs.map(r => r.y)), x1: Math.max(...rs.map(r => r.x + r.w)), y1: Math.max(...rs.map(r => r.y + r.h))};
+    for (const dn of runs) {
+      if (dn.li === rn.li || dn.L.cy <= rn.L.cy || dn.L.cy >= 0.15 * H) continue;
+      if (dn.L.cy - rn.L.cy > 2.4 * Math.max(rn.L.h, dn.L.h)) continue;
+      for (const q of dn.pieces) {
+        if (!q.ident) continue;
+        const hasAlphaNumId = q.some(d => { const t = String(d.text || '').trim(); return /[A-Z]/i.test(t) && /\d/.test(t) && !HR_PROBE.test(t) && (hrIdentText(t) || /^(ID|DATE)$/.test(d.cls)); });
+        if (!hasAlphaNumId) continue;
+        const qs = q.map(R), qx0 = Math.min(...qs.map(r => r.x)), qx1 = Math.max(...qs.map(r => r.x + r.w));
+        const ov = Math.min(b.x1, qx1) - Math.max(b.x0, qx0);
+        if (ov < 0.3 * Math.min(b.x1 - b.x0, qx1 - qx0)) continue;
+        add.push(mkCover(b.x0, b.y0, b.x1, b.y1, 'patient', txt, rn.L.h));
+        pc.ident = true;
+        break;
+      }
+      if (pc.ident) break;
+    }
+  }
   // top-left identity block with no seed at all: the first header line's left-most run of plain words (patient name), when the
-  // line has other header content to its right and the run is not a manufacturer / clinical label
+  // line has other header content to its right and the run is not a manufacturer / clinical label / logo glyph
   const topLines = runs.filter(rn => rn.L.cy < 0.08 * H);
   const topCy = topLines.length ? Math.min(...topLines.map(rn => rn.L.cy)) : 0;
-  const top = topLines.filter(rn => rn.L.cy - topCy < 0.6 * rn.L.h).sort((a, b) => runBox(a).x0 - runBox(b).x0)[0];
-  if (top && !img._screen) {
+  const isLogoGlyph = rn => { const t = rn.ds.map(d => String(d.text || '').trim()).join(' '); return t.replace(/[^A-Za-z0-9]/g, '').length <= 2 && runBox(rn).x0 < 0.08 * W; };
+  const top = topLines.filter(rn => rn.L.cy - topCy < 1.2 * Math.max(rn.L.h, 12) && !isLogoGlyph(rn) && !rn.ds.every(d => hrMachine(String(d.text || '').trim(), rn.hasMaker) || hrLogo(d.text))).sort((a, b) => runBox(a).x0 - runBox(b).x0)[0];
+  if (top && !img._screen && runBox(top).x0 < 0.35 * W) {
     const pcs = top.pieces; const pc = pcs[0];
-    if (pc && pc.length && !pc.ident && runs.filter(rn => rn.li === top.li).length >= 2) {
+    const hasRightPeer = runs.some(rn => rn !== top && Math.abs(rn.L.cy - top.L.cy) < 1.5 * Math.max(rn.L.h, top.L.h) && runBox(rn).x0 > runBox(top).x1);
+    if (pc && pc.length && !pc.ident && hasRightPeer) {
       const txt = pc.map(d => String(d.text || '')).join(' ');
-      if (/^[A-Za-z][A-Za-z ,.'\-]+$/.test(txt) && !pc.some(hrClinical) && !HR_FACWORD.test(txt) && !pc.some(d => hrLogo(d.text))) {
+      if (/^[A-Za-z][A-Za-z ,.'\-]+$/.test(txt) && txt.replace(/[^A-Za-z]/g, '').length >= 3 && !pc.some(hrClinical) && !HR_FACWORD.test(txt) && !pc.some(d => hrLogo(d.text))) {
         const rs = pc.map(R);
         add.push(mkCover(Math.min(...rs.map(r => r.x)), Math.min(...rs.map(r => r.y)), Math.max(...rs.map(r => r.x + r.w)), Math.max(...rs.map(r => r.y + r.h)), 'patient', txt, top.L.h));
       }
@@ -3042,14 +3099,16 @@ function matchDet(src, o) {
 }
 function toggleDet(img, d, on) {
   const batch = batchOf(img); snapGroup(batch);
+  img.userEdited = true;
   d.on = on; d.user = true; let n = 0;
-  for (const o of batch) { if (o === img) continue; const m = matchDet(d, o); if (m) { m.on = on; m.user = true; m.synced = true; n++; } }
+  for (const o of batch) { if (o === img) continue; const m = matchDet(d, o); if (m) { m.on = on; m.user = true; m.synced = true; o.userEdited = true; n++; } }
   if (n) chip(`${on ? 'Covered' : 'Uncovered'} in ${n + 1} images`);
 }
 function addBoxSynced(img, L, r) {
   const batch = batchOf(img); snapGroup(batch);
+  img.userEdited = true;
   const sid = ++uid, seen = new Set([L.boxes]); r.sid = sid; L.boxes.push(r);
-  for (const o of batch) { const OL = layoutOf(o); if (seen.has(OL.boxes)) continue; seen.add(OL.boxes); OL.boxes.push({...r, synced: true}); }
+  for (const o of batch) { o.userEdited = true; const OL = layoutOf(o); if (seen.has(OL.boxes)) continue; seen.add(OL.boxes); OL.boxes.push({...r, synced: true}); }
 }
 function removeBoxSynced(img, L, i) {
   const b = L.boxes[i], batch = batchOf(img); snapGroup(batch);
@@ -3476,8 +3535,8 @@ $('bClearCrop').onclick = () => { const img = cur(); if (!img) return; snap(img)
 $('bPreview').onclick = e => { const done = tapStart('toggle-preview', e); state.preview = !state.preview; setPreviewBtn(); showAnnBar(); draw(); done(); };
 $('blankClinic').onchange = e => { const done = tapStart('blank-clinic', e); setBlank('clinic', e.target.checked); done(); };
 $('blankSono').onchange = e => { const done = tapStart('blank-sonographer', e); setBlank('sonographer', e.target.checked); done(); };
-$('bSugOn').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => { if (!d.keep) { d.on = true; d.user = true; } }); refreshAll(); } };   // measurements and labels stay visible
-$('bSugOff').onclick = () => { const img = cur(); if (img) { img.dets.forEach(d => { d.on = false; d.user = true; }); refreshAll(); } };
+$('bSugOn').onclick = () => { const img = cur(); if (img) { img.userEdited = true; img.dets.forEach(d => { if (!d.keep) { d.on = true; d.user = true; } }); refreshAll(); } };   // measurements and labels stay visible
+$('bSugOff').onclick = () => { const img = cur(); if (img) { img.userEdited = true; img.dets.forEach(d => { d.on = false; d.user = true; }); refreshAll(); } };
 $('bOcr').onclick = () => { const img = cur(); if (img) queueOcr([img]); };
 $('bOcrAll').onclick = () => queueOcr(state.images.slice());
 $('bRemove').onclick = () => removeImage(state.sel);
@@ -3837,16 +3896,23 @@ async function downloadAll(e) {
   const done = tapStart('download-images', e);
   const btn = $('bDownload'), lbl = $('bDownloadLbl');
   if (!state.images.length || downloadBusy) { done(); return; }
-  if (ready && ready.sig === layoutSig()) { done(); downloadBusy = true; btn.disabled = true; await deliver(ready.files, ready.sig, true); return; }
-  if (outCache && outCache.sig === layoutSig()) { done(); downloadBusy = true; btn.disabled = true; await deliver(outCache.files, outCache.sig, false); return; }
+  const exportable = state.images.filter(canExportImage);
+  if (!exportable.length) {
+    done();
+    loadErrors = '<div class="alert b load">Text reader hasn\'t finished or failed on these scans, so nothing was downloaded. Wait for it to finish, retry, or cover names by hand first.</div>';
+    renderStatus(); return;
+  }
+  const curSig = layoutSig() + '|ex:' + state.images.map(im => canExportImage(im) ? '1' : '0').join('');
+  if (ready && ready.sig === curSig) { done(); downloadBusy = true; btn.disabled = true; await deliver(ready.files, ready.sig, true); return; }
+  if (outCache && outCache.sig === curSig) { done(); downloadBusy = true; btn.disabled = true; await deliver(outCache.files, outCache.sig, false); return; }
   ready = null; downloadBusy = true; btn.disabled = true;
-  const n = state.images.length, nv = state.images.filter(isVid).length;
+  const n = exportable.length, nv = exportable.filter(isVid).length;
   if (lbl) lbl.textContent = n === 1 ? 'Preparing…' : `Preparing ${n}…`;
   done();
   try {
-    const files = [], sig = layoutSig();
+    const files = [], sig = curSig;
     for (let i = 0; i < n; i++) {
-      const img = state.images[i];
+      const img = exportable[i];
       if (isVid(img)) {
         const pre = n > 1 ? `${i + 1} of ${n}: ` : '';
         const gif = useGif(img);
@@ -3899,11 +3965,12 @@ async function deliver(files, sig, secondTap) {
 $('bDownload').onclick = downloadAll;
 // v9b: Copy 24-hour link. Makes (or reuses) the same anonymised outputs as Download, then hands them to share.js.
 async function makeOutputs(lbl, verb) {
-  const sig = layoutSig();
+  const exportable = state.images.filter(canExportImage);
+  const sig = layoutSig() + '|ex:' + state.images.map(im => canExportImage(im) ? '1' : '0').join('');
   if (outCache && outCache.sig === sig) return outCache;
-  const n = state.images.length, files = [];
+  const n = exportable.length, files = [];
   for (let i = 0; i < n; i++) {
-    const img = state.images[i];
+    const img = exportable[i];
     if (isVid(img)) { const gif = useGif(img); files.push(await (gif ? encodeGif : encodeVideo)(img, p => { lbl.textContent = `${verb} ${Math.round(p * 100)}%`; })); }
     else { const oc = renderOutput(img); try {
       if (window.JRNPro && typeof window.JRNPro.encodeCanvas === 'function') {
@@ -3915,17 +3982,23 @@ async function makeOutputs(lbl, verb) {
       }
     } finally { releaseCanvas(oc); } }
   }
-  window.__lastFiles = files; outCache = {sig, files}; return outCache;
+  window.__lastFiles = files; outCache = {sig, files, skipped: state.images.length - n}; return outCache;
 }
 async function createShareLink() {
   const btn = $('bShareLink'), lbl = $('bShareLbl');
   const arm = window.JRNShare && JRNShare.armCopy ? JRNShare.armCopy() : null;   // v14: the clipboard write starts inside the tap; the text arrives when the link exists
   if (downloadBusy && !shareBusy) { const sl = $('bShareLbl'); if (sl) sl.textContent = 'Creating link…'; for (let t = 0; downloadBusy && t < 1500; t++) await sleep(200); }   // v13b
   if (!state.images.length || shareBusy || downloadBusy || !window.JRNShare) { if (arm) arm.cancel(); return; }
+  if (!state.images.some(canExportImage)) {
+    if (arm) arm.cancel();
+    loadErrors = '<div class="alert b load">Text reader hasn\'t finished or failed on these scans, so no link was created. Wait for it to finish, retry, or cover names by hand first.</div>';
+    renderStatus(); return;
+  }
   if (shareLinkReady()) { const r0 = await JRNShare.request(outCache.files, {anonymised: true, copy: arm}); shareDone(r0); return; }   // already made for this batch: copy it again
   shareBusy = true; btn.disabled = true; btn.setAttribute('aria-busy', 'true'); lbl.textContent = 'Creating link…';
   try {
     const out = await makeOutputs(lbl, 'Creating link…');
+    if (!out || !out.files || !out.files.length) throw new Error('No cleaned scans are ready to share.');
     lbl.textContent = 'Creating link…';
     const res = await JRNShare.request(out.files, {anonymised: true, copy: arm});
     shareDone(res);
@@ -3951,7 +4024,7 @@ document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false
 
 if (location.protocol === 'file:') loadErrors = '<div class="alert b load">Opened as a local file. The text finder needs a served page, such as GitHub Pages or <code>python3 -m http.server</code>. Everything else works.</div>';
 setPreviewBtn(); showOut(); refreshAll();
-window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, resetApp, downloadAll, perf, makeOutputs, layoutSig, get loadErrors() { return loadErrors; }, flags: {get pixelWorker() { return !pwBroken; }},
+window.__scanAnon = {state, settings, renderOutput, toJpeg, assess, addFiles, queueOcr, cancelOcr, canExportImage, resetApp, downloadAll, perf, makeOutputs, layoutSig, get loadErrors() { return loadErrors; }, flags: {get pixelWorker() { return !pwBroken; }},
   encodeVideo, videoOutSize, play, pause, scrubTo, player: P, get ready() { return ready; },
   encodeGif, autoCropRect, applyAutoCrop, undo: () => $('bUndo').click(), hist, setMode, showOut, toggleDet, addBoxSynced, removeBoxSynced, setBlank, matchDet, wmPick, drawWatermark, sniffKind, filesFromEntries, decodeFile, spansFor, buildDets};
 // v7: offline app. The service worker only caches this folder's own files (see sw.js).
