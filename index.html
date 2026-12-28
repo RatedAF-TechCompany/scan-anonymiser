@@ -2056,7 +2056,12 @@ function updateProgress(img) { const i = state.images.indexOf(img), el = $('thum
 function ocrPasses(img) {
   const p = settings.ocr.thorough ? [['bright', 150], ['grey']] : [['bright', 150]];
   if (settings.ocr.sens === 'high') p.push(['bright', 110]);
-  if (img && screenLike(img)) return [['localW', 18], ['localD', 18], ['bright', 150]];   // v15: photos / captures of report screens: local contrast, both polarities
+  if (img && !img.vid && Math.max(img.w, img.h) <= 800 && !p.some(a => a[0] === 'grey')) p.push(['grey']);
+  if (img && screenLike(img)) {
+    const passes = [['localW', 18], ['localD', 18], ['bright', 150]];
+    if (!img.vid && Math.max(img.w, img.h) <= 800) passes.push(['grey']);   // small compressed scans: thresholding can lose tiny dates
+    return passes;
+  }   // v15: photos / captures of report screens: local contrast, both polarities
   return p;
 }
 // v15: a coloured or mid-tone picture (a GE report screen, a phone photo of a monitor) rather than a dark ultrasound frame
@@ -2086,7 +2091,127 @@ function dedupeWords(list) {
 }
 // OCR one picture t = {canvas, w, h, _cone}. Confident words go to the classifier; low-confidence reads are kept aside as "weak"
 // and only used when they complete a clear name, date, ID or clinic pattern.
+// Photos of printed scans: each dark ultrasound panel sits inside a lighter page or background.
+// Read the top of every panel separately, enlarged, because the full-photo passes shrink this small text.
+function printPanels(t) {
+  if (!t || t.vid || !t.canvas || t.w < 200 || t.h < 150) return [];
+  if (t._panels) return t._panels;
+  let out = [], sc = null;
+  try {
+    const S = Math.min(1, 320 / Math.max(t.w, t.h)), w = Math.max(1, Math.round(t.w * S)), h = Math.max(1, Math.round(t.h * S));
+    sc = scaledCanvas(t.canvas, w, h, true);
+    const d = sc.x.getImageData(0, 0, w, h).data, mask = new Uint8Array(w * h), seen = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      const r = d[i*4], g = d[i*4+1], b = d[i*4+2], l = .299*r + .587*g + .114*b;
+      if (l < 125 && Math.max(r,g,b) - Math.min(r,g,b) < 85) mask[i] = 1;
+    }
+    const q = new Int32Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      if (!mask[i] || seen[i]) continue;
+      let head = 0, tail = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
+      q[tail++] = i; seen[i] = 1;
+      while (head < tail) {
+        const k = q[head++], x = k % w, y = (k / w) | 0;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x > 0 && mask[k-1] && !seen[k-1]) { seen[k-1] = 1; q[tail++] = k-1; }
+        if (x < w-1 && mask[k+1] && !seen[k+1]) { seen[k+1] = 1; q[tail++] = k+1; }
+        if (y > 0 && mask[k-w] && !seen[k-w]) { seen[k-w] = 1; q[tail++] = k-w; }
+        if (y < h-1 && mask[k+w] && !seen[k+w]) { seen[k+w] = 1; q[tail++] = k+w; }
+      }
+      const bw = x1-x0+1, bh = y1-y0+1;
+      if (bw < .14*w || bh < .10*h || tail < .025*w*h || tail/(bw*bh) < .48) continue;
+      if (bw > .94*w && bh > .85*h) continue;
+      // estimate the slope of the panel's upper edge for a tilted photograph
+      const pts = [];
+      for (let x = Math.round(x0 + bw*.12); x <= Math.round(x1 - bw*.12); x++) {
+        for (let y = y0; y <= Math.min(y1, y0 + Math.round(bh*.3)); y++) if (mask[y*w+x]) { pts.push([x,y]); break; }
+      }
+      let slope = 0;
+      if (pts.length > 8) {
+        const mx = pts.reduce((a,p)=>a+p[0],0)/pts.length, my = pts.reduce((a,p)=>a+p[1],0)/pts.length;
+        let num=0, den=0; for (const [x,y] of pts) { num += (x-mx)*(y-my); den += (x-mx)*(x-mx); }
+        slope = den ? num/den : 0;
+        if (Math.abs(slope) > .2 || Math.abs(slope) < .012) slope = 0;
+      }
+      out.push({x:x0/S, y:y0/S, w:Math.min(t.w-x0/S,bw/S), h:Math.min(t.h-y0/S,bh/S), slope});
+    }
+    out.sort((a,b)=>a.y-b.y || a.x-b.x);
+    out = out.slice(0,8);
+  } catch (e) { console.error(e); out = []; }
+  finally { if (sc) releaseCanvas(sc.c); }
+  t._panels = out;
+  return out;
+}
+function panelHeader(t, r) {
+  if (!t || t.vid || !t._panels || !t._panels.length) return false;
+  const cx = r.x + r.w/2, cy = r.y + r.h/2;
+  return t._panels.some(p => {
+    const top = p.y + (p.slope < 0 ? -p.slope*p.w : 0) + p.slope*(cx-p.x);
+    return cx >= p.x && cx <= p.x+p.w && cy >= p.y-2 && cy <= Math.max(p.y,top) + p.h*.20;
+  });
+}
+async function readPrintPanels(t, w, words, weak) {
+  const panels = printPanels(t);
+  if (!panels.length) return false;
+  const maxW = isIOS ? 1800 : 2200, gap = 24;
+  const tiles = [];
+  let totalH = gap;
+  for (const p of panels) {
+    const sh = Math.min(p.h, Math.max(16, p.h*.22 + Math.abs(p.slope)*p.w));
+    const sc = Math.min(4, maxW / p.w);
+    const tw = Math.max(8, Math.round(p.w*sc)), th = Math.max(8, Math.round(sh*sc));
+    tiles.push({p,sh,sc,tw,th,y:totalH}); totalH += th + gap;
+  }
+  const cw = Math.max(...tiles.map(a=>a.tw)) + gap*2;
+  if (totalH > 6000) return false;
+  const c = document.createElement('canvas'); c.width=cw; c.height=totalH;
+  let bytes;
+  try {
+    const cx=c.getContext('2d',{willReadFrequently:true});
+    cx.fillStyle='#fff'; cx.fillRect(0,0,cw,totalH);
+    for (const a of tiles) {
+      const tc=document.createElement('canvas'); tc.width=a.tw; tc.height=a.th;
+      try {
+        const tx=tc.getContext('2d',{willReadFrequently:true});
+        tx.fillStyle='#000'; tx.fillRect(0,0,a.tw,a.th);
+        tx.imageSmoothingEnabled=true; tx.imageSmoothingQuality='high';
+        // vertical shear straightens a slightly tilted header without changing x coordinates
+        const off=a.p.slope < 0 ? -a.p.slope*a.p.w : 0;
+        a.off=off;
+        tx.setTransform(a.sc,-a.p.slope*a.sc,0,a.sc,0,off*a.sc);
+        tx.drawImage(t.canvas,a.p.x,a.p.y,a.p.w,a.sh,0,0,a.p.w,a.sh);
+        tx.setTransform(1,0,0,1,0,0);
+        const id=tx.getImageData(0,0,a.tw,a.th);
+        PixelCore.thresholdForOcr(id.data,'localW',12,a.tw,a.th);
+        tx.putImageData(id,0,0);
+        cx.drawImage(tc,gap,a.y);
+      } finally { releaseCanvas(tc); }
+    }
+    bytes=await canvasToPngBytes(c);
+  } finally { releaseCanvas(c); }
+  const {data}=await w.recognize(bytes);
+  let added=false;
+  for (const wd of (data && data.words)||[]) {
+    const tx=(wd.text||'').trim(), alnum=(tx.match(/[A-Za-z0-9\u00C0-\u024F]/g)||[]).length;
+    if (!alnum) continue;
+    const b=wd.bbox, cy=(b.y0+b.y1)/2;
+    const a=tiles.find(a=>cy>=a.y && cy<=a.y+a.th);
+    if (!a) continue;
+    const x0=Math.max(0,(b.x0-gap)/a.sc), x1=Math.min(a.p.w,(b.x1-gap)/a.sc);
+    if (x1<=x0) continue;
+    const xm=(x0+x1)/2;
+    const y0=a.p.y+(b.y0-a.y)/a.sc-a.off+a.p.slope*xm;
+    const y1=a.p.y+(b.y1-a.y)/a.sc-a.off+a.p.slope*xm;
+    const r={x:a.p.x+x0,y:Math.max(0,y0),w:x1-x0,h:y1-y0,text:tx,conf:Math.round(wd.confidence),src:'ocr',panel:true};
+    if (r.h<3 || r.h>t.h*.2) continue;
+    if (wd.confidence>=40 && (alnum>1 || wd.confidence>=75)) { words.push(r); added=true; }
+    else if (wd.confidence>=25 && alnum>=2) { weak.push(r); added=true; }
+  }
+  return added;
+}
+
 async function readWords(t, passes, onPass, prog) {
+  if (!t.vid) { t._panelWords = null; t._panelWeak = null; }
   const sens = settings.ocr.sens, minConf = t.safe ? 25 : sens === 'high' ? 20 : 40, words = [], weak = [];
   let w = await getWorker();
   for (let k = 0; k < passes.length; k++) {
@@ -2168,6 +2293,18 @@ async function readWords(t, passes, onPass, prog) {
     }
     if (added && onPass) onPass(passes.length - 1, passes.length, dedupeWords(words), dedupeWords(weak));
   }
+  if (!t.vid && t.canvas && (t._screen || screenLike(t) || printPanels(t).length >= 2)) {
+    try {
+      const pw = [], pweak = [];
+      if (await readPrintPanels(t, w, pw, pweak)) {
+        t._panelWords = pw; t._panelWeak = pweak;
+        // keep the original reads intact; panel reads are classified separately in contextIdentitySpans
+        for (const r of pw) if (!words.some(o => overlap(o, r) > .3 * Math.min(o.w*o.h, r.w*r.h))) words.push(r);
+        for (const r of pweak) if (!weak.some(o => overlap(o, r) > .3 * Math.min(o.w*o.h, r.w*r.h))) weak.push(r);
+        if (onPass) onPass(passes.length - 1, passes.length, dedupeWords(words), dedupeWords(weak));
+      }
+    } catch (panelErr) { console.error(panelErr); }
+  }
   ocrCtx = null;
   return {words: dedupeWords(words), weak: dedupeWords(weak)};
 }
@@ -2185,6 +2322,7 @@ function keepTok(tok) {
 const positiveKeep = sp => /^(MEAS|LABEL)$/.test(sp.cls) && String(sp.text).split(/\s+/).every(keepTok);
 function spansBase(t, words, weak) {
   const ctx = {W: t.w, H: t.h, inCone: r => inCone(t, r), screen: !!t._screen};
+  if (!t.vid && !t.safe && t._panels && t._panels.length) ctx.zoneFn = r => panelHeader(t, r) ? 'band' : ScanClassifier.zoneOf(r, {W: t.w, H: t.h, inCone: q => inCone(t, q)});
   // v10: video frames use the same name / date / ID rules as pictures. Everything outside the scan sector is treated like a banner:
   // names, dates, IDs and name-like words are covered, readouts, settings and labels are never covered because of where they sit.
   if (t.safe) ctx.zoneFn = r => (!inCone(t, r) || r.y < 0.16 * t.h || r.y + r.h > 0.94 * t.h) ? 'band' : 'sector';
@@ -2240,7 +2378,249 @@ function ownWmList(list) {
   }
   return out;
 }
+// Additional context for printed and keepsake images, where identifiers are not confined to the outer image edges.
+function contextIdentitySpans(t, spans, words, weak) {
+  if (t.vid || !t.canvas) return spans;
+  const out = spans.slice(), add = [];
+  const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const letters = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '');
+  const clinical = s => {
+    const tx = String(s || '').trim();
+    if (!tx) return true;
+    if (hrProtected(tx)) return true;
+    if (/^(?:GA|AUA|CUA|EDD|BPD|CRL|HC|AC|FL|EFW|HR|FHR)(?:\s*[=:»>]|$)/i.test(tx)) return true;
+    if (/\d/.test(tx) && /(?:cm|mm|ml|bpm|hz|%)\b/i.test(tx) && !/\d{2}[.\/]\d{2}[.\/]\d{2}/.test(tx)) return true;
+    return tx.split(/\s+/).every(q => {
+      const c=q.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g,'');
+      return !c || ScanClassifier.inKeep(c) || ScanClassifier.isBrand(c);
+    });
+  };
+  const mark = (r, cls, why, cat) => {
+    const sp={x:r.x,y:r.y,w:r.w,h:r.h,text:r.text||'',redact:true,strong:true,cls:cls||'NAME',cat:cat||'patient',zone:'band',conf:r.conf||80,tags:[cls||'NAME'],whys:[why],why,ws:[r],src:'ocr'};
+    add.push(sp); return sp;
+  };
+  const union = arr => {
+    const x=Math.min(...arr.map(r=>r.x)),y=Math.min(...arr.map(r=>r.y));
+    return {x,y,w:Math.max(...arr.map(r=>r.x+r.w))-x,h:Math.max(...arr.map(r=>r.y+r.h))-y,text:arr.map(r=>r.text||'').join(' '),conf:Math.min(...arr.map(r=>r.conf==null?80:r.conf))};
+  };
+  const similar = (a,b) => {
+    a=letters(a);b=letters(b);
+    if (a.length<4 || b.length<4) return a.length>=4 && a===b;
+    if (a===b) return true;
+    if (Math.min(a.length,b.length)>=5 && (a.includes(b)||b.includes(a))) return true;
+    const max=Math.max(a.length,b.length)>=8?2:1;
+    return Math.abs(a.length-b.length)<=max+1 && ScanV7.lev(a,b,max+1)<=max;
+  };
+
+  // Classify each printed panel's own OCR as a coherent set; deduplication across full-image passes can otherwise
+  // replace a complete date or surname with a shorter, more confident fragment.
+  if (t._panelWords && t._panelWords.length) {
+    const pw=t._panelWords.filter(w=>!ownWmWord(w.text)), pweak=(t._panelWeak||[]).filter(w=>!ownWmWord(w.text));
+    const ps=spansBase(t,pw,pweak);
+    for (const sp of ps) if (sp.redact) add.push({...sp,panelRead:true});
+    // A lone surname in the header of a photographed print. Screen mode normally suppresses unknown lone words.
+    for (const w of [...pw,...pweak]) {
+      if (!panelHeader(t,w)) continue;
+      const raw=String(w.text||'').trim(), c=raw.replace(/^[^A-Za-z]+|[^A-Za-z,]+$/g,'');
+      const clean=c.replace(/,$/,'');
+      if (!/^[A-Z][A-Z'’-]{4,}$/.test(clean) || w.conf<55) continue;
+      if (clinical(clean) || ScanClassifier.isEnglish(clean) || ScanClassifier.isBrand(clean) || ScanClassifier.isFacility(clean)) continue;
+      if (!/[AEIOUY]/.test(clean) || /^(VOLUSON|ROUTINE|FROZEN|PROFILE|PERINATAL|SURFACE|RENDER|QUALITY|HARMONIC|COMPOUND)$/.test(clean)) continue;
+      // require a colon-prefixed field or a neighbouring name/date, or the same unusual word repeated on another panel
+      const repeated=[...pw,...pweak].filter(o=>o!==w && similar(o.text,clean) && panelHeader(t,o)).length;
+      if (/^:/.test(raw) || /,$/.test(c) || repeated) mark(w,'NAME','panel-name');
+    }
+    // Canadian / regional health-service abbreviations followed by a place name: CSSS ST JEROME
+    for (const w of pw) {
+      if (!/^(CSSS|CISSS|CIUSSS|CHU|CHUM|CHSLD|NHS|CLSC)$/i.test(String(w.text||'').replace(/^C555$/i,'CSSS'))) continue;
+      const row=pw.filter(o=>o!==w && o.x>=w.x+w.w-2 && Math.abs((o.y+o.h/2)-(w.y+w.h/2))<Math.max(w.h,o.h)*.8).sort((a,b)=>a.x-b.x);
+      const run=[w];
+      for (const o of row) {
+        const last=run[run.length-1];
+        if (o.x-(last.x+last.w)>2.5*Math.max(last.h,o.h) || run.length>=5) break;
+        if (!/^[A-Za-z][A-Za-z'’.-]*$/.test(o.text)) break;
+        run.push(o);
+      }
+      if (run.length>1) mark(union(run),'FACILITY','facility-phrase','clinic');
+    }
+  }
+
+  const all=[...words,...weak];
+  // Keepsake caption above a birthday / due-date line. OCR may misread 'BABY' (for example as 'BARB').
+  for (const w of words) {
+    const c=String(w.text||'').trim();
+    if (!/^[A-Z][A-Za-z'’-]{2,}$/.test(c) || w.conf<80 || clinical(c) || ScanClassifier.isEnglish(c)) continue;
+    if (/^(BOYS?|GIRLS?|TWINS?|BABY|BABIES|PICS|COMING|SOON|SCAN|SCANS|ULTRASOUND|PROFILE|HEART|HEARTBEAT|SHOWER|ANNOUNCEMENT)$/i.test(c)) continue;
+    const left=all.filter(o=>o!==w && o.x<w.x && w.x-(o.x+o.w)<3*Math.max(w.h,o.h) && Math.abs((o.y+o.h/2)-(w.y+w.h/2))<.6*Math.max(w.h,o.h)).sort((a,b)=>b.x-a.x)[0];
+    if (!left) continue;
+    const lc=letters(left.text);
+    const babyLike=/^(BABY|BABIES|BEBE|BEBI|BABIES|MOTHER|FATHER|MUM|MOM|DAD)$/.test(lc) ||
+      (lc.length>=4 && lc.length<=5 && lc[0]==='B' && ScanV7.lev(lc,'BABY',3)<=2);
+    const below=all.some(o=>/^(BIRTHDAY|BIRTH|BORN|DUE|DOB|BIRHTDAY|BIRHTDAY|BIRTHDY)/i.test(letters(o.text)) && o.y>w.y && o.y-(w.y+w.h)<3*w.h);
+    if (babyLike && (below || /^(BABY|MOTHER|FATHER)$/.test(lc))) mark(w,'NAME','person-pattern');
+    else if (below && w.h>1.4*Math.max(1,...all.filter(o=>/^(BIRTHDAY|BIRHTDAY)/i.test(letters(o.text))).map(o=>o.h)) ) mark(w,'NAME','person-pattern');
+  }
+
+  // Family keepsakes: OCR can lose the family label itself ('MOTHER' -> 'THE', 'BABY' -> 'AB').
+  // Use a neighbouring detected family caption or the birthday line below to recover the name.
+  {
+    const family=/^(?:MOTHER|FATHER|MUM|MOM|MUMMY|MOMMY|DAD|DADDY|BABY)[ :•·-]+[A-Z]/i;
+    const familySeeds=[...out,...add].filter(n=>n.redact && n.cls==='NAME' && family.test(String(n.text||'').trim()));
+    const birthdayLike=o=>{
+      const c=letters(o.text);
+      if(c.length<5 || c.length>9)return false;
+      const target='BIRTHDAY';
+      for(let i=0;i<target.length;i++)for(let j=i+4;j<=target.length;j++){
+        const part=target.slice(i,j);
+        if(Math.abs(part.length-c.length)<=2 && ScanV7.lev(c,part,2)<=2)return true;
+      }
+      return false;
+    };
+    for(const w of all){
+      const c=String(w.text||'').trim();
+      if(!/^[A-Z][A-Za-z'’-]{2,}$/.test(c) || (w.conf!=null && w.conf<55))continue;
+      if(clinical(c)||ScanClassifier.isEnglish(c)||ScanClassifier.isBrand(c))continue;
+      if(/^(BOYS?|GIRLS?|TWINS?|BABY|BABIES|MOTHER|FATHER|PICS|COMING|SOON|SCAN|SCANS|ULTRASOUND|PROFILE|HEART|HEARTBEAT|SHOWER|ANNOUNCEMENT|BIRTHDAY|WEIGHT)$/i.test(c))continue;
+      if([...out,...add].some(n=>n.redact && overlap(n,w)>.8*w.w*w.h))continue;
+      const left=all.filter(o=>o!==w && o.x<w.x && w.x-(o.x+o.w)<3*Math.max(w.h,o.h) &&
+        Math.abs((o.y+o.h/2)-(w.y+w.h/2))<.7*Math.max(w.h,o.h)).sort((a,b)=>b.x-a.x)[0];
+      const parallel=left && familySeeds.some(n=>{
+        if(overlap(n,w)>0)return false;
+        const nw=n.ws&&n.ws.length?n.ws:[n];
+        const ny=Math.min(...nw.map(q=>q.y)),nh=Math.max(...nw.map(q=>q.h));
+        return Math.abs((ny+nh/2)-(w.y+w.h/2))<Math.max(nh,w.h)*.9 &&
+          w.h>nh*.6 && w.h<nh*1.6 && /^[A-Z]+$/.test(c)===/^[A-Z ]+$/.test(String(n.text||'').trim());
+      });
+      const birthday=all.some(o=>birthdayLike(o) && o.y>w.y && o.y-(w.y+w.h)<2.5*w.h &&
+        Math.abs((o.x+o.w/2)-(w.x+w.w/2))<Math.max(w.w*2,t.w*.25));
+      const keepsake=familySeeds.length>0 || all.some(o=>/^(BABY|BABIES|MOTHER|FATHER)$/i.test(letters(o.text)));
+      if(parallel || (birthday && keepsake && left && w.conf>=80 && w.h>=30)){
+        const a=mark(w,'NAME','person-pattern');
+        a.tight=true;
+      }
+    }
+  }
+
+  // A misread beginning of a name immediately before a detected name: 'Abr 1€' + 'Jla Jade'.
+  for (const s of [...out,...add]) {
+    if (!s.redact || s.cls!=='NAME') continue;
+    let cur={...s};
+    for (let n=0;n<2;n++) {
+      const lh=Math.max(4,s.ws && s.ws.length?Math.min(...s.ws.map(w=>w.h)):s.h);
+      const prev=all.filter(o=>{
+        if (o.x>=cur.x-1 || overlap(o,cur)>.5*o.w*o.h && o.x+o.w<=cur.x+cur.w && o.x>=cur.x) return false;
+        const gap=cur.x-(o.x+o.w);
+        return gap>=-1.2*lh && gap<.65*lh && o.x+o.w<cur.x+cur.w &&
+          Math.min(o.y+o.h,cur.y+cur.h)-Math.max(o.y,cur.y)>.5*Math.min(o.h,cur.h) &&
+          o.h<=1.8*Math.max(lh,cur.h) && o.h>=.35*lh;
+      }).sort((a,b)=>(b.x+b.w)-(a.x+a.w))[0];
+      if (!prev) break;
+      const tx=String(prev.text||'').trim();
+      if (clinical(tx) || /:$/.test(tx) || ScanClassifier.isEnglish(tx) || /^(PATIENT|NAME|BABY|MOTHER|FATHER|DR|BY|ID|DOB)$/i.test(tx)) break;
+      // only fragments: a mixed letter/symbol misread, or a capitalised fragment touching the following fragment
+      const fragment = /^[0-9][€£$]$/.test(tx) || (/[A-Za-z]/.test(tx) && /[0-9€£$]/.test(tx) && !/^[0-9]/.test(tx)) || (/^[A-Z][a-z]{1,4}$/.test(tx) && cur.x !== s.x);
+      if (!fragment) break;
+      mark(prev,'NAME','name-part');
+      cur={...union([prev,cur])};
+    }
+  }
+
+  // Repeated patient names across several printed panels.
+  const seeds=[...out,...add].filter(s=>s.redact && /^(NAME|TEXT)$/.test(s.cls));
+  if (t._panels && t._panels.length>=2) {
+    const names=[];
+    for (const s of seeds) for (const q of String(s.text||'').split(/\s+/)) {
+      const c=letters(q);
+      if (c.length>=5 && !clinical(q) && !ScanClassifier.isEnglish(q) && !/\d/.test(q)) names.push(c);
+    }
+    for (const w of [...all,...(t._panelWords||[]),...(t._panelWeak||[])]) {
+      if (!panelHeader(t,w) || clinical(w.text)) continue;
+      if (names.some(n=>similar(n,w.text))) mark(w,'NAME','person-pattern');
+    }
+  }
+
+  for(const w of all) {
+    if(!/^(School|University|Hospital|Clinic|College|Institute)[.]?$/i.test(String(w.text||'').trim()))continue;
+    const above=[...out,...add].find(n=>n.redact&&n.cls==='NAME'&&w.y>=n.y+n.h*.55&&w.y-(n.y+n.h)<Math.max(n.h,w.h)&&w.h<n.h*1.1&&w.x>=n.x-n.h&&w.x<=n.x+n.w+n.h);
+    if(!above)continue;
+    const x=Math.min(above.x,w.x);
+    mark({x,y:w.y,w:w.x+w.w-x,h:w.h,text:w.text,conf:w.conf},'FACILITY','facility-phrase','clinic');
+  }
+
+  // Unlabelled numeric patient ID directly beneath the patient name in a scanner header:
+  // 'Leventhal, Michelle' / '15082 GA=20w1d'. Require a following clinical header readout.
+  for (const n of out) {
+    if (!n.redact || n.cls!=='NAME' || n.cat==='sonographer') continue;
+    const nt=String(n.text||'').trim();
+    if (!/[A-Za-z]{2}/.test(nt) || !(n.zone==='band' || n.y<t.h*.16 || panelHeader(t,n))) continue;
+    const nw=(n.ws&&n.ws.length)?n.ws:[n];
+    const nx=Math.min(...nw.map(q=>q.x)),ny=Math.min(...nw.map(q=>q.y));
+    const nb=Math.max(...nw.map(q=>q.y+q.h)),nh=Math.max(...nw.map(q=>q.h));
+    for (const w of all) {
+      const tx=String(w.text||'').trim();
+      const m=/^([0-9]{4,12})(?:[ ]+((?:GA|AUA|CUA|EDD|DOB)[=:].*))?$/i.exec(tx);
+      if (!m || (w.conf!=null && w.conf<60)) continue;
+      if (Math.abs(w.x-nx)>Math.max(nh,w.h)*1.1) continue;
+      if (w.y<ny+nh*.65 || w.y-nb>Math.max(nh,w.h)*1.3) continue;
+      if (w.h>nh*1.6 || w.h<nh*.45) continue;
+      const next=all.filter(o=>o!==w && o.x>=w.x+w.w-2 && o.x-(w.x+w.w)<Math.max(nh,w.h)*1.8 &&
+        Math.abs((o.y+o.h/2)-(w.y+w.h/2))<Math.max(o.h,w.h)*.6).sort((a,b)=>a.x-b.x)[0];
+      if (!m[2] && !(next && /^(?:GA|AUA|CUA|EDD|DOB|MRN|ID)(?:[=:]|$)/i.test(String(next.text||'').trim()))) continue;
+      const r={...w,text:m[1]};
+      if (m[2]) r.w=w.w*m[1].length/tx.length;
+      const added=mark(r,'ID','label-id','patient');
+      added.tight=true;
+    }
+  }
+
+  // Medical practices named '<specialty> Associates of <place>' or '<place> Associates'.
+  for (const w of all) {
+    if (!/^ASSOCIATES[.,]?$/i.test(String(w.text||'').trim()) || (w.conf!=null && w.conf<60)) continue;
+    const same=o=>Math.abs((o.y+o.h/2)-(w.y+w.h/2))<Math.max(o.h,w.h)*.6 && o.h<w.h*1.8 && o.h>w.h*.5;
+    const row=[];
+    for (const o of all.filter(same).sort((a,b)=>a.x-b.x)) {
+      if (row.some(q=>overlap(q,o)>.5*Math.min(q.w*q.h,o.w*o.h))) continue;
+      row.push(o);
+    }
+    let idx=row.findIndex(o=>o===w);
+    if(idx<0)idx=row.findIndex(o=>overlap(o,w)>.5*Math.min(o.w*o.h,w.w*w.h));
+    if(idx<1)continue;
+    const alpha=o=>/^[A-Za-z][A-Za-z'’/&.-]*$/.test(String(o.text||'').trim()) && !ScanClassifier.isBrand(o.text);
+    const gap=(a,b)=>b.x-(a.x+a.w);
+    let a=idx;
+    while(a>0 && idx-a<3) {
+      const q=row[a-1];
+      if(!alpha(q)||gap(q,row[a])>Math.max(q.h,w.h)*1.5||gap(q,row[a])< -w.h*.3)break;
+      if(!/^[A-Z]/.test(q.text)||/^(MI|TIS|TIB|TI|GA|EDD|NAME|PATIENT|ID|DOB|DATE|TIME)$/i.test(q.text))break;
+      a--;
+    }
+    if(a===idx)continue;
+    let z=idx;
+    if(row[z+1] && /^OF$/i.test(row[z+1].text) && gap(row[z],row[z+1])<w.h*1.5) {
+      let k=z+2;
+      while(row[k] && k<=z+4 && alpha(row[k]) && /^[A-Z]/.test(row[k].text) && gap(row[k-1],row[k])<w.h*1.5 &&
+        !/^(MI|TIS|TIB|TI|GA|EDD|NAME|PATIENT|ID|DOB|DATE|TIME)$/i.test(row[k].text)) {z=k;k++;}
+    }
+    const run=row.slice(a,z+1);
+    const prefix=run.slice(0,-1).map(q=>String(q.text).toUpperCase()).join(' ');
+    const medical=/(OB[/ -]?GYN|OBSTETRIC|OBSTETRICS|GYN|GYNECOLOGY|GYNAECOLOGY|RADIOLOGY|RADIOLOGIC|MEDICAL|ULTRASOUND|SONOGRAPHY|PERINATAL|MATERNAL|FETAL|WOMEN|WOMEN'S|WOMENS|CARDIOLOGY|CARDIAC|IMAGING|HEALTH|HEALTHCARE|PHYSICIANS|SURGICAL|VASCULAR)/.test(prefix);
+    if(!medical && z===idx)continue;
+    if(!(w.y<t.h*.2 || w.y>t.h*.85 || panelHeader(t,w) || !inCone(t,w)))continue;
+    mark(union(run),'FACILITY','facility-phrase','clinic');
+  }
+
+  // Remove duplicate additions and replace kept fragments that are fully covered by a new identifier.
+  const unique=[];
+  for (const a of add) {
+    if ([...out,...unique].some(o=>o.redact && o.cls===a.cls && overlap(o,a)>.92*a.w*a.h)) continue;
+    unique.push(a);
+  }
+  return [...out.filter(s=>s.redact || !unique.some(a=>overlap(a,s)>.8*s.w*s.h)),...unique];
+}
+
+
 function spansFor(t, words, weak) {
+  t._clinicalReads = [...words, ...weak].filter(w => /^(GA|AUA|CUA)[ ]*[=:»>#e]?[ ]*[0-9]{1,2}[ ]*[wW]/.test(String(w.text || '').trim())).map(w => ({...w}));
   const own = ownWmList([...words, ...weak]);   // v16 (was: any word inside the watermark text)
   t._ownWm = own.map(w => ({x: w.x, y: w.y, w: w.w, h: w.h, text: w.text}));
   if (own.length) { words = words.filter(w => !own.includes(w)); weak = weak.filter(w => !own.includes(w)); }   // v7: v6.1 rules (incl. video safe mode), then the DICOM file's own name, ID, dates and clinic, allowing OCR slips; weak reads count too
@@ -2256,6 +2636,7 @@ function spansFor(t, words, weak) {
       spans = spans.filter(s => (s.redact && s.strong) || !under(s)); spans.push(...tagSpans);
     }
   }
+  try { spans = contextIdentitySpans(t, spans, words, weak); } catch (e) { console.error(e); }
   return spans;
 }
 // v16: OCR often reads a name in pieces ('Zebrilla Naj' + 'ib'). The tail piece is no name on its own, so it was kept, never covered, and it
@@ -2491,6 +2872,191 @@ function firstBoxes(img) {
   const rec = perf.drops[perf.drops.length - 1];
   if (rec && rec.firstBoxesMs === undefined && img.dets.length) { rec.firstBoxesMs = -1; afterPaint(() => { rec.firstBoxesMs = since(rec.t0); }); }
 }
+// Printed pages often repeat the same patient header on several scans. Match the pixels of a detected name
+// across those panels, including copies that OCR could not read.
+function repeatedPrintNames(img, dets) {
+  if (!img.canvas || isVid(img)) return dets;
+  const panels=img._panels||[];
+  const W=img.w,H=img.h;
+  const P=d=>({x:d.raw.x*W,y:d.raw.y*H,w:d.raw.w*W,h:d.raw.h*H});
+  const add=[];
+  const cover=(r,seed,why)=>{
+    const px=Math.max(2,r.h*.25),py=Math.max(2,r.h*.2);
+    const x=Math.max(0,r.x-px),y=Math.max(0,r.y-py),x1=Math.min(W,r.x+r.w+px),y1=Math.min(H,r.y+r.h+py);
+    const raw={x:r.x/W,y:r.y/H,w:r.w/W,h:r.h/H};
+    add.push({id:++uid,ow:null,key:why+(++uid),src:'ocr',text:seed.text,conf:seed.conf||80,cls:seed.cls||'NAME',keep:false,cat:seed.cat||'patient',why,user:false,on:catOn(seed.cat||'patient'),raw,x:x/W,y:y/H,w:(x1-x)/W,h:(y1-y)/H});
+  };
+  const gray=(x,y,w,h,S)=>{
+    x=Math.max(0,Math.min(W-1,x));y=Math.max(0,Math.min(H-1,y));
+    w=Math.max(1,Math.min(W-x,w));h=Math.max(1,Math.min(H-y,h));
+    const cw=Math.max(1,Math.round(w*S)),ch=Math.max(1,Math.round(h*S));
+    const c=document.createElement('canvas');c.width=cw;c.height=ch;
+    try {
+      const cx=c.getContext('2d',{willReadFrequently:true});cx.drawImage(img.canvas,x,y,w,h,0,0,cw,ch);
+      const d=cx.getImageData(0,0,cw,ch).data,g=new Float32Array(cw*ch);
+      for(let i=0;i<g.length;i++)g[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];
+      return {x,y,w,h,cw,ch,g,sx:cw/w,sy:ch/h};
+    } finally {releaseCanvas(c);}
+  };
+  const seeds=dets.filter(d=>d.on&&!d.keep&&!d.user&&d.raw&&/^(NAME|TEXT)$/.test(d.cls)&&d.why!=='header-phrase'&&d.why!=='repeated-print');
+  if(panels.length>=2) {
+    const key=JSON.stringify(seeds.map(d=>[d.text,d.raw.x,d.raw.y,d.raw.w,d.raw.h]));
+    if(img._repeatCache&&img._repeatCache.key===key) {
+      for(const c of img._repeatCache.items)cover(c.r,c.seed,c.why);
+      return add.length?[...dets,...add]:dets;
+    }
+    const cache=[];
+    const areas=panels.map(p=>gray(p.x,p.y,p.w,Math.min(p.h,p.h*.28+Math.abs(p.slope||0)*p.w),Math.min(1,600/p.w)));
+    const panelOf=r=>panels.findIndex(p=>r.x+r.w/2>=p.x&&r.x+r.w/2<=p.x+p.w&&r.y+r.h/2>=p.y&&r.y+r.h/2<=p.y+p.h);
+    const used=[];
+    for(const seed of seeds) {
+      const r=P(seed),si=panelOf(r);
+      if(si<0||!panelHeader(img,r)||r.w<2*r.h||r.h<4)continue;
+      if((String(seed.text||'').match(/[A-Za-z]/g)||[]).length<4)continue;
+      if(used.some(u=>u.si===si&&overlap(u.r,r)>.7*Math.min(u.r.w*u.r.h,r.w*r.h)))continue;
+      used.push({si,r});if(used.length>6)break;
+
+      // A colon-prefixed surname can have the patient's first name on the line directly above it.
+      const stacked=[];
+      if(/^:/.test(String(seed.text||'').trim())) {
+        const a=gray(r.x,Math.max(panels[si].y,r.y-r.h*1.8),r.w,r.h*1.8,1);
+        const vals=Array.from(a.g).sort((x,y)=>x-y),bg=vals[Math.floor(vals.length*.5)],hi=vals[Math.floor(vals.length*.97)];
+        if(bg<100&&hi-bg>35) {
+          const th=bg+(hi-bg)*.4;
+          let top=-1,bottom=-1,left=a.cw,right=-1;
+          for(let y=a.ch-1;y>=0;y--) {
+            let count=0;
+            for(let x=0;x<a.cw;x++)if(a.g[y*a.cw+x]>th)count++;
+            if(count>=2) {
+              if(bottom<0)bottom=y;
+              top=y;
+              for(let x=0;x<a.cw;x++)if(a.g[y*a.cw+x]>th){if(x<left)left=x;if(x>right)right=x;}
+            } else if(bottom>=0&&y<top-2)break;
+          }
+          if(top>=0&&bottom-top>=r.h*.45&&top>0&&right>left) {
+            const q={x:a.x+left,y:a.y+top,w:right-left+1,h:bottom-top+1};
+            const blocked=dets.some(k=>k.keep&&k.raw&&hrClinical(k,false)&&overlap(P(k),q)>.3*q.w*q.h);
+            if(!blocked)stacked.push(q);
+          }
+        }
+      }
+      for(const q of stacked)cache.push({r:q,seed,why:'stacked-name'});
+      const templates=[r,...stacked];
+      for(const tr of templates) for(let j=0;j<panels.length;j++) {
+        if(j===si)continue;
+        const A=areas[j],src=panels[si],dst=panels[j];
+        let best={score:-1};
+        for(const f of [.92,1,1.08]) {
+          const scale=dst.w/src.w*f;
+          const tw=Math.max(4,Math.round(tr.w*scale*A.sx)),th=Math.max(3,Math.round(tr.h*scale*A.sy));
+          if(tw>=A.cw||th>=A.ch)continue;
+          const T=gray(tr.x,tr.y,tr.w,tr.h,tw/tr.w);
+          // resample template to the exact target dimensions
+          const tv=new Float32Array(tw*th);let mean=0;
+          for(let y=0;y<th;y++)for(let x=0;x<tw;x++){const v=T.g[Math.min(T.ch-1,Math.floor(y*T.ch/th))*T.cw+Math.min(T.cw-1,Math.floor(x*T.cw/tw))];tv[y*tw+x]=v;mean+=v;}
+          mean/=tv.length;let tn=0;for(let k=0;k<tv.length;k++){tv[k]-=mean;tn+=tv[k]*tv[k];}
+          if(tn<tv.length*100)continue;
+          const scoreAt=(x,y)=>{
+            let sum=0,sq=0,dot=0;
+            for(let yy=0;yy<th;yy++){const ai=(y+yy)*A.cw+x,ti=yy*tw;for(let xx=0;xx<tw;xx++){const v=A.g[ai+xx];sum+=v;sq+=v*v;dot+=v*tv[ti+xx];}}
+            const n=tw*th,va=sq-sum*sum/n;
+            return va>n*50?dot/Math.sqrt(va*tn):-1;
+          };
+          // repeated headers occupy approximately the same relative position in each print
+          const ex=(tr.x-src.x)/src.w*dst.w*A.sx,ey=(tr.y-src.y)/src.h*dst.h*A.sy;
+          const x0=Math.max(0,Math.floor(ex-A.cw*.12)),x1=Math.min(A.cw-tw,Math.ceil(ex+A.cw*.12));
+          const y0=Math.max(0,Math.floor(ey-Math.max(8,th*2))),y1=Math.min(A.ch-th,Math.ceil(ey+Math.max(8,th*2)));
+          // subsample the template for a fast coarse search, then verify the best candidates fully
+          const step=Math.max(1,Math.floor(Math.sqrt(tw*th/160)));
+          const samples=[];
+          for(let yy=0;yy<th;yy+=step)for(let xx=0;xx<tw;xx+=step)samples.push(yy*tw+xx);
+          let sm=0;for(const k of samples)sm+=tv[k];sm/=samples.length;
+          let sn=0;for(const k of samples)sn+=(tv[k]-sm)*(tv[k]-sm);
+          const coarse=[];
+          for(let y=y0;y<=y1;y+=2)for(let x=x0;x<=x1;x+=2) {
+            let sum=0,sq=0,dot=0;
+            for(let z=0;z<samples.length;z++){const k=samples[z],yy=(k/tw)|0,xx=k-yy*tw,v=A.g[(y+yy)*A.cw+x+xx];sum+=v;sq+=v*v;dot+=v*(tv[k]-sm);}
+            const n=samples.length,va=sq-sum*sum/n;
+            if(va>n*50&&sn>0){const sc=dot/Math.sqrt(va*sn);if(sc>.45)coarse.push({x,y,sc});}
+          }
+          coarse.sort((a,b)=>b.sc-a.sc);
+          const tried=[];
+          for(const c of coarse) {
+            if(tried.some(q=>Math.abs(q.x-c.x)<=2&&Math.abs(q.y-c.y)<=2))continue;
+            tried.push(c);
+            for(let yy=Math.max(0,c.y-1);yy<=Math.min(A.ch-th,c.y+1);yy++)for(let xx=Math.max(0,c.x-1);xx<=Math.min(A.cw-tw,c.x+1);xx++) {
+              const sc=scoreAt(xx,yy);
+              if(sc>best.score)best={score:sc,r:{x:A.x+xx/A.sx,y:A.y+yy/A.sy,w:tw/A.sx,h:th/A.sy}};
+            }
+            if(tried.length>=4)break;
+          }
+        }
+        if(best.score>=.68&&best.r) {
+          const blocked=dets.some(k=>k.keep&&k.raw&&hrClinical(k,false)&&/^(MEAS|LABEL)$/.test(k.cls)&&overlap(P(k),best.r)>.5*best.r.w*best.r.h&&!/^[A-Z][A-Z'’-]+$/.test(String(k.text||'').replace(/^:/,'')));
+          if(!blocked)cache.push({r:best.r,seed,why:'repeated-print'});
+        }
+      }
+    }
+    img._repeatCache={key,items:cache};
+    for(const c of cache)cover(c.r,c.seed,c.why);
+  }
+
+  // Keepsake design: a large decorative first name directly above the same person's printed full name.
+  for(const seed of seeds) {
+    if(seed.why!=='person-pattern'&&!(seed.cls==='NAME'))continue;
+    const r=P(seed),words=String(seed.text||'').trim().split(/[ ]+/);
+    if(words.length<3||!words.every(w=>/^[A-Z][a-z'’-]+$/.test(w)))continue;
+    const top=Math.max(0,r.y-r.h*4.5),bottom=r.y-Math.max(2,r.h*.15);
+    if(bottom-top<r.h*2)continue;
+    const left=Math.max(0,r.x-r.w*.15),width=Math.min(W-left,r.w*1.3);
+    const a=gray(left,top,width,bottom-top,Math.min(1,500/width));
+    const vals=Array.from(a.g).sort((x,y)=>x-y),bg=vals[Math.floor(vals.length/2)];
+    const uniform=vals.filter(v=>Math.abs(v-bg)<22).length/vals.length;
+    if(uniform<.72)continue;
+    let x0=a.cw,y0=a.ch,x1=-1,y1=-1,count=0,blank=0;
+    // walk upwards from the printed name and stop at the blank gap before any separate image above
+    for(let y=a.ch-1;y>=0;y--) {
+      let row=0;
+      for(let x=0;x<a.cw;x++)if(Math.abs(a.g[y*a.cw+x]-bg)>65)row++;
+      if(row<2) {
+        blank++;
+        if(count>=20&&blank>Math.max(3,r.h*a.sy*.18))break;
+        continue;
+      }
+      blank=0;
+      for(let x=0;x<a.cw;x++)if(Math.abs(a.g[y*a.cw+x]-bg)>65){count++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+    }
+    if(count<20||x1<x0)continue;
+    const q={x:a.x+x0/a.sx,y:a.y+y0/a.sy,w:(x1-x0+1)/a.sx,h:(y1-y0+1)/a.sy};
+    if(q.h<r.h*1.5||q.h>r.h*4.3||q.w<r.w*.35||q.w>r.w*1.2)continue;
+    if(y0<=1||x0<=1||x1>=a.cw-2)continue;
+    if(Math.abs((q.x+q.w/2)-(r.x+r.w/2))>r.w*.2)continue;
+    if(dets.some(k=>k.keep&&k.raw&&hrClinical(k,false)&&overlap(P(k),q)>.1*q.w*q.h))continue;
+    cover(q,seed,'decorative-name');
+  }
+  return add.length?[...dets,...add]:dets;
+}
+
+// A name's growth must stop at an adjacent gestational-age readout, even when OCR read that readout with low confidence.
+function preserveGestationalReads(img, dets) {
+  if (!img._clinicalReads || !img._clinicalReads.length || isVid(img)) return dets;
+  const W=img.w,H=img.h;
+  for(const k of img._clinicalReads) {
+    for(const d of dets) {
+      if(!d.on||d.user||d.keep||!/^(NAME|TEXT|FACILITY)$/.test(d.cls))continue;
+      const x=d.x*W,y=d.y*H,x1=x+d.w*W,y1=y+d.h*H;
+      const vo=Math.min(y1,k.y+k.h)-Math.max(y,k.y);
+      if(vo<.5*Math.min(k.h,y1-y)||x1<=k.x||x>=k.x+k.w)continue;
+      if(x<k.x-2 && x1<=k.x+k.w+Math.max(4,k.h)) {
+        const end=Math.max(x+1,k.x-1);
+        d.w=(end-x)/W;
+        if(d.raw && (d.raw.x+d.raw.w)*W>end)d.raw={...d.raw,w:Math.max(1/W,end/W-d.raw.x)};
+      }
+    }
+  }
+  return dets;
+}
+
 function buildDets(img, spans, heur, failSafe) {
   if (img._ownWm && img._ownWm.length && heur) heur = heur.filter(h => !img._ownWm.some(o => overlap({x: o.x - o.h * 0.3, y: o.y - o.h * 0.3, w: o.w + o.h * 0.6, h: o.h * 1.6}, h) > 0.3 * h.w * h.h));   // v13
   const keepR = spans.filter(x => !x.redact);
@@ -2542,7 +3108,9 @@ function buildDets(img, spans, heur, failSafe) {
   bridgeDets(img, dets, keepR);
   let merged; try { merged = mergeIdentityDets(img, dets, keepR); } catch (e) { console.error(e); merged = dets; }   // v16: one block per name
   let fixed; try { fixed = headerRepair(img, merged); } catch (e) { console.error(e); fixed = merged; }
-  try { return keepIndexValues(img, fixed); } catch (e) { console.error(e); return fixed; }   // ANO-50: whole header phrases
+  try { fixed = keepIndexValues(img, fixed); } catch (e) { console.error(e); }
+  try { fixed = repeatedPrintNames(img, fixed); } catch (e) { console.error(e); }
+  try { return preserveGestationalReads(img, fixed); } catch (e) { console.error(e); return fixed; }   // ANO-50: whole header phrases
 }
 // v16: pixel check after covering. Past each edge of a cover, on the text band, any text pixels still showing (a letter OCR cut off or never
 // read) extend the cover until clean background (a word gap), a cell divider or kept text; ascenders / descenders too. Padding ~30% of the
@@ -2675,7 +3243,10 @@ const HR_SET = /^(PENETRATION|OB|GYN|ABD|GEN|SRI|CRI|FF\d|H\s?I{1,2}|MAP|CHI|HAR
 const HR_DATE = /\b\d{1,2}\s?[\/.\-]\s?\d{1,2}\s?[\/.\-]\s?(\d{2}|\d{4})\b|\b(19|20)\d{2}\s?[\/.\-]\s?\d{1,2}\s?[\/.\-]\s?\d{1,2}\b|\b\d{1,2}[\s\-]*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*[\s\-]*(\d{4}|\d{2})\b/i;
 const HR_TIME = /\b\d{1,2}\s?:\s?\d{2}(\s?:\s?\d{2})?\b/;
 const HR_CODE = /^[\[\(]?[A-Z]{0,12}\d[A-Z0-9\-]{3,}[\]\)]?$/i;          // TESTCLINIC99999, SMPL7781203, EXE0412873, VSX805743-26-12-23-5
-const HR_BRACKET = /[\[\(][A-Z0-9\-]{3,}[\]\)]/i;                           // [X99999]
+const HR_BRACKET = {test(t) {
+  const m = String(t || '').match(/\x5b[A-Z0-9-]{3,}\x5d|\([A-Z0-9-]{3,}\)/ig) || [];
+  return m.some(v => !/^(BOY|GIRL|BOYS|GIRLS|MALE|FEMALE|TWINS?|SINGLETON|NORMAL|ABNORMAL|LEFT|RIGHT|SAG|TRANS|LONG|AXIAL|FETUS|FETAL|CYST|LIVER|OVARY|UTERUS|KIDNEY|ANTERIOR|POSTERIOR|CEPHALIC|BREECH|POSITIVE|NEGATIVE|PRESENT|ABSENT|EST|CALC|AUTO|MEAN|AVG|MAX|MIN|BPD|CRL|EFW|EDD|LMP|GA)$/i.test(v.slice(1,-1)));
+}};                           // [X99999]; clinical parentheticals such as (BOY) are not identifiers
 const HR_FACWORD = /\b(CLINIC|HOSPITAL|CENTRE|CENTER|MEDICAL|WOMB|HEALTH\s?CARE\s?CENTRE|SURGERY|PRACTICE|POLYCLINIC|DIAGNOSTICS?|MEDICINE|IMAGING|SCAN(S)?|ULTRASOUND|NHS|TRUST|LTD|LLC|INC)\b/i;
 const HR_CAMEL_FAC = /(?:^|[a-z])(?:Clinic|Hospital|Centre|Center|Health|Maternity|Womb|Imaging|Ultrasound|Diagnostics?|Medical|Midwife|Scan(?:s)?)(?:[A-Z]|$)|(?:Mother|Baby|Window|Family|Women|Fetal|Prenatal|Private|London|Care|Scan)[A-Za-z]*(?:Clinic|Hospital|Centre|Center|Health|Womb|Scan|Ultrasound|Imaging|Medical)/;
 const HR_STANDALONE_GENERIC = /^(HEALTH|HEALTHCARE|MEDICAL|ULTRASOUND|SCAN|SCANS|IMAGING|CARE|SYSTEMS|CLINIC|HOSPITAL)$/i;
@@ -2683,15 +3254,24 @@ const hrLabel = d => /:\s*$/.test(String(d.text || '').trim()) || (d.keep && /^(
 const hrLogo = t => /^(V[OA]LUSON|LUSON|GE|PHILIPS|SIEMENS|SAMSUNG|CANON|MINDRAY|TOSHIBA|LOGIQ)$/i.test(String(t || '').trim());
 const hrMaker = t => HR_MAKER.test(String(t || '').trim()) && !/\d{3,}/.test(String(t || ''));
 const hrMachine = (t, hasMaker) => hrMaker(t) || (!!hasMaker && HR_CORP.test(String(t || '').trim()));
+const HR_GENERIC_TITLE = /^(?:(?:2D|3D|4D|5D|FETAL|FOETAL|OBSTETRIC|OBSTETRICAL|DIAGNOSTIC|ABDOMINAL|PELVIC|CARDIAC|VASCULAR|THYROID|RENAL|BREAST|PRENATAL|ANTENATAL|DOPPLER|COLOUR|COLOR|ROUTINE|EARLY|TRANSABDOMINAL|TRANSVAGINAL|MUSCULOSKELETAL|MSK|BABY|PREGNANCY|ANOMALY|GROWTH|DATING|ULTRASOUND|SCAN|SCANS|SCANNING|IMAGING|IMAGE|IMAGES|EXAM|EXAMINATION|REPORT|STUDY|PICTURE|PHOTO)[ ]*[:-]?[ ]*)+$/i;
+const HR_TWIN_LABEL = /^(?:[0-9]+[ ]*[=:][ ]*)?(?:TWINS?|FETUS|FOETUS|FETAL|BABY|TRIPLET)[ ]+[A-D](?:[ ]*[(]?(?:BOY|GIRL|MALE|FEMALE|M|F)[)]?)?$/i;
+const HR_WEEKS = /^(?:(?:GA|AUA|CUA)[ ]*[=:]?[ ]*)?[0-9]{1,2}[ ]*(?:[a-z]{2,3}[ ]+(?=weeks))?(?:weeks?|wks?|w)(?:[ ]*[0-9][ ]*(?:days?|d))?(?:[ ]*[-–—~][ ]*[0-9]{1,2}[ ]*(?:weeks?|wks?|w)(?:[ ]*[0-9][ ]*(?:days?|d))?)?$/i;
+function hrProtected(t) {
+  t = String(t || '').trim();
+  return !!t && (HR_GENERIC_TITLE.test(t) && /ULTRASOUND|SCAN|IMAGING/i.test(t) || HR_TWIN_LABEL.test(t) || HR_WEEKS.test(t));
+}
 function hrFacText(t) {
   t = String(t || '').trim();
   if (!t || /\d/.test(t) || hrMaker(t)) return false;
+  if (hrProtected(t)) return false;
   if (HR_FACWORD.test(t) && !HR_STANDALONE_GENERIC.test(t)) return true;
   if (t.length >= 6 && HR_CAMEL_FAC.test(t) && !HR_STANDALONE_GENERIC.test(t)) return true;
   return false;
 }
 function hrClinical(d, hasMaker) {
   const t = String(d.text || '').trim();
+  if (d.keep && hrProtected(t)) return true;
   if (HR_CLIN.test(t) || HR_GA.test(t) || HR_UNIT.test(t) || HR_PROBE.test(t) || hrMachine(t, hasMaker) || HR_SET.test(t)) return true;
   if (/^(MI|TIS|TIB|TIH|TIC|T1B|T1S|GN|FR|DR|AP|PRF)$/i.test(t)) return true;          // bare machine-index labels
   if (/^\d+([.,]\d+)?$/.test(t)) return true;                           // lone numbers (depth, settings values)
@@ -2714,7 +3294,15 @@ function headerRepair(img, dets) {
   const lines = [];
   for (const d of sorted) {
     const r = R(d), cy = r.y + r.h / 2;
-    const L = lines.find(l => Math.abs(l.cy - cy) < 0.6 * Math.max(l.h, r.h));
+    // On photos and scrapbooks, large decorative lettering must not join several rows of small printed text.
+    const compatible = l => {
+      if (!img._screen) return true;
+      const a=Math.max(1,l.h), b=Math.max(1,r.h);
+      if (Math.max(a,b)/Math.min(a,b) <= 2.5) return true;
+      const ov=Math.min(l.cy+l.h/2,r.y+r.h)-Math.max(l.cy-l.h/2,r.y);
+      return ov > .8*Math.min(a,b) && Math.max(a,b)/Math.min(a,b) <= 3.5;
+    };
+    const L = lines.find(l => compatible(l) && Math.abs(l.cy - cy) < 0.6 * (img._screen ? Math.min(l.h, r.h) * 1.35 : Math.max(l.h, r.h)));
     if (L) { L.ds.push(d); L.cy = (L.cy * (L.ds.length - 1) + cy) / L.ds.length; L.h = Math.max(L.h, r.h); } else lines.push({cy, h: r.h, ds: [d]});
   }
   const isSeed = d => (!d.keep && /^(NAME|ID|FACILITY|PERSONAL|TEXT|DATE|TIME)$/.test(d.cls)) || hrIdentText(d.text);
@@ -2722,7 +3310,21 @@ function headerRepair(img, dets) {
   const uidKey = () => 'hr' + (++uid);
   const mkCover = (x0, y0, x1, y1, cat, text, lh) => {
     const px = Math.max(3, lh * 0.3), py = Math.max(2, lh * 0.25);
+    const bx0=x0,bx1=x1,by0=y0,by1=y1;
     x0 = Math.max(0, x0 - px); y0 = Math.max(0, y0 - py); x1 = Math.min(W, x1 + px); y1 = Math.min(H, y1 + py);
+    // padding stops before neighbouring clinical labels and measurements
+    for (const k of ocr) {
+      if (!k.keep || !(hrProtected(k.text) || /^(?:GA|AUA|CUA|BPD|CRL|HC|AC|FL|EFW|FHR|HR)\s*[=:»>]/i.test(String(k.text||'')))) continue;
+      const q=R(k);
+      const vo=Math.min(by1,q.y+q.h)-Math.max(by0,q.y), ho=Math.min(bx1,q.x+q.w)-Math.max(bx0,q.x);
+      if (vo>.4*Math.min(by1-by0,q.h)) {
+        if (q.x>=bx1-1) x1=Math.min(x1,Math.max(bx1,(bx1+q.x)/2));
+        else if (q.x+q.w<=bx0+1) x0=Math.max(x0,Math.min(bx0,(bx0+q.x+q.w)/2));
+      } else if (ho>0) {
+        if (q.y>=by1-1) y1=Math.min(y1,Math.max(by1,(by1+q.y)/2));
+        else if (q.y+q.h<=by0+1) y0=Math.max(y0,Math.min(by0,(by0+q.y+q.h)/2));
+      }
+    }
     return {id: ++uid, ow: null, key: uidKey(), src: 'ocr', text, conf: 80, cls: cat === 'clinic' ? 'FACILITY' : 'NAME', keep: false, cat, why: 'header-phrase', user: false,
       on: catOn(cat), raw: {x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H}, x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H};
   };
@@ -2744,7 +3346,13 @@ function headerRepair(img, dets) {
     const hasMaker = rn.ds.some(d => hrMaker(d.text));
     rn.hasMaker = hasMaker;
     const out = []; let cur = [];
-    for (const d of rn.ds) { if (hrClinical(d, hasMaker) || hrLabel(d) || hrLogo(d.text)) { if (cur.length) out.push(cur); cur = []; } else cur.push(d); }   // clinical readouts and field labels ('DOB', 'ID:', 'NHS number:') split a phrase and stay readable
+    // OCR may split a clinical phrase ('Fetal' | 'Ultrasound', 'TWIN A' | '(BOY)', '4' | 'weeks')
+    const protectedSet=new Set();
+    for (let i=0;i<rn.ds.length;i++) for (let n=Math.min(4,rn.ds.length-i);n>=2;n--) {
+      const part=rn.ds.slice(i,i+n);
+      if (part.every(d=>d.keep) && hrProtected(part.map(d=>String(d.text||'').trim()).join(' '))) { part.forEach(d=>protectedSet.add(d)); break; }
+    }
+    for (const d of rn.ds) { if (protectedSet.has(d) || hrClinical(d, hasMaker) || hrLabel(d) || hrLogo(d.text)) { if (cur.length) out.push(cur); cur = []; } else cur.push(d); }   // clinical readouts and field labels ('DOB', 'ID:', 'NHS number:') split a phrase and stay readable
     if (cur.length) out.push(cur);
     return out;
   };

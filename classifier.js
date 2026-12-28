@@ -165,13 +165,18 @@
     {re: /\b(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}\b/g},                                                     // 12032026
     {re: /\b(\d{1,2})[\/.\-](\d{2})((?:19|20)\d{2})\b/g, ok: m => validDMY(+m[1], +m[2], m[3])},
     {re: /\b(\d{1,2})([\/.\-])(\d{1,2})\s((?:19|20)\d{2})\b/g, ok: m => validDMY(+m[1], +m[3], m[4])},                      // v15: '10.02 2024' (second dot lost)
+    {re: /\b(\d{2}) (\d{2}) ((?:19|20)\d{2})\b/g, ok: m => validDMY(+m[1], +m[2], m[3])},
+    {re: /\b(\d{2})(\d{2}) ((?:19|20)\d{2})\b/g, ok: m => validDMY(+m[1], +m[2], m[3])},
     {re: /(?<=(?:DATE|EXAM|DOB|BIRTH|BORN)\W{0,12})\b(\d{2})(\d{2})\s((?:19|20)\d{2})\b/gi, ok: m => validDMY(+m[1], +m[2], m[3])},   // v15: 'of Exam 0303 2024' after a date label                             // v15: '11.082022' (OCR lost the second dot)
   ];
   const TIME_RE = [
     {re: /\b(\d{1,2})\s?[:h]\s?(\d{2})(?:\s?:\s?(\d{2}))?(?:\s?[AP]\.?M\.?)?\b/gi, ok: m => +m[1] <= 23 && +m[2] <= 59 && (m[3] == null || +m[3] <= 59)},
     {re: /\b(\d{1,2})\s?[AP]\.?M\b/gi, ok: m => +m[1] >= 1 && +m[1] <= 12},
   ];
-  const ID_RE = [/\b\d{3}\s\d{3}\s\d{4}\b/g,                                                                              // NHS number written 123 456 7890
+  const ID_RE = [
+    /\(\d{3}\)\s?\d{3}[- .]?\d{4}\b/g,                                         // (212) 555-8800
+    /\b\d{3}[-.]\d{3}[-.]\d{4}\b/g,
+    /\b\d{3}\s\d{3}\s\d{4}\b/g,                                                                              // NHS number written 123 456 7890
     {re: /\b([A-Z]{1,2}\d{1,2}[A-Z]?)\s?(\d[A-Z]{2})\b/g, ok: m => !/^(MI|TI|TIS|TIB|TIC|GN|DR|FR|PW|CW|PD|HD|SV|AO|RI|PI|SD|EF|FS|HR|GA|AC|HC|FL|HL|NT|NB|LV|RV|LA|RA|C|L|E|P|S|V|X)\d/.test(m[1])}];   // v15: UK postcode EX2 5DW
   // v15: two-word identity labels (first word, second word, kind of value that follows)
   const LBL_PAIR = [
@@ -195,6 +200,11 @@
     /^[+x×.·:|\-=_*#\/\\()[\]<>]+$/i,                                            // caliper and cursor glyphs
     /^(?:\d+|\d+[.,]\d+)?(?:CM|MM|ML)\^?[23]$/i,
   ];
+  // gestational-age ranges: 20w4d-24w, 19w3d–23w1d, 12w-14w
+  const GA_RANGE = /^\(?\d{1,2}\s?W(?:\s?\+?\s?\d\s?D?)?\s*[-–—~]\s*\d{1,2}\s?W(?:\s?\+?\s?\d\s?D?)?\)?$/i;
+  MEAS_TOKEN.push(GA_RANGE);
+  // GE depth / focus / frame-rate readout: 15.0cm/1.1/41Hz
+  MEAS_TOKEN.push(/^[0-9]{1,2}([.,][0-9])?[ ]?CM[/][0-9]{1,2}([.,][0-9])?[/][0-9]{1,3}[ ]?HZ$/i);
   const UNIT_ONLY = new RegExp(`^${UNIT}$`, 'i');
 
   const clean = t => String(t || '').toUpperCase().replace(/[“”"'`’]/g, '').replace(/^[,;:.\[\](){}]+|[,;:\[\](){}]+$/g, '');
@@ -285,7 +295,18 @@
 
   // ---------- tagging one phrase ----------
   const REDACT = new Set(['NAME', 'DATE', 'TIME', 'ID', 'FACILITY', 'PERSONAL', 'TEXT']);
+  const foldLatin = t => String(t).replace(/[À-ɏ]/g, ch => {
+    const special = {'ß':'ss','Ø':'O','ø':'o','Æ':'AE','æ':'ae','Œ':'OE','œ':'oe','Ł':'L','ł':'l','Đ':'D','đ':'d'};
+    return special[ch] || ch.normalize('NFD').replace(/[̀-ͯ]/g, '');
+  });
   function tagLine(line, zone) {
+    if (!line.words.some(w => /[À-ɏ]/.test(String(w.text)))) return tagLineCore(line, zone);
+    const folded = {...line, words: line.words.map(w => ({...w, text: foldLatin(w.text)}))};
+    const out = tagLineCore(folded, zone);
+    out.forEach((k, i) => { k.w = line.words[i]; k.t = String(line.words[i].text); });
+    return out;
+  }
+  function tagLineCore(line, zone) {
     const strict = zone !== 'sector';     // header / footer band and the margins around the scan: where patient banners live
     const unbox = t => { const s2 = String(t).replace(/^[|\[\]{}]+(?=[A-Za-z0-9])|(?<=[A-Za-z0-9.,])[|\[\]{}]+$/g, ''); return s2 || String(t); };   // v15
     const toks = line.words.map(w => { const t = unbox(w.text); return {w, t, u: clean(t), tag: null, strong: false, why: ''}; });
@@ -523,6 +544,80 @@
       if (!/^[A-Z]\.?$/.test(k.t) || REDACT.has(k.tag) || !/^(NAME|TEXT)$/.test(nx.tag)) continue;
       if (nx.w.x - (k.w.x + k.w.w) > Math.max(k.w.h, nx.w.h) * 0.9) continue;
       k.tag = nx.tag; k.strong = nx.strong; k.why = 'name-initial'; k.role = nx.role;
+    }
+    // full street address: 100 East 77th Street, New York, NY 10075 / 12 High Rd
+    {
+      const STREET = /^(STREET|ST|ROAD|RD|AVENUE|AVE|AV|BOULEVARD|BLVD|LANE|LN|DRIVE|DR|COURT|CT|WAY|PLACE|PL|PARKWAY|PKWY|HIGHWAY|HWY|TERRACE|CLOSE|CRESCENT)\.?$/i;
+      const US = /^(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC|ON|QC|BC|AB)$/;
+      for (let i = 0; i < n; i++) {
+        if (!/^\d{1,5}[A-Z]?$/i.test(toks[i].t)) continue;
+        let end = -1;
+        for (let j = i + 1; j < n && j <= i + 5; j++) {
+          const q = toks[j].t;
+          if (j > i + 1 && STREET.test(q.replace(/,$/, ''))) { end = j; break; }
+          if (!/^(?:[A-Za-z][A-Za-z'.-]*|\d{1,3}(?:ST|ND|RD|TH))$/i.test(q)) break;
+          if (isMeasTok(q) || /^(GA|BPD|CRL|HC|AC|FL|EFW|LIVER|UTERUS|OVARY|KIDNEY)$/i.test(q)) break;
+        }
+        if (end < 0) continue;
+        let j = end + 1;
+        // city / state / postcode continue the same address
+        for (let steps = 0; j < n && steps < 6; j++, steps++) {
+          const q = toks[j], t = q.t, b = t.replace(/[,.]$/, '');
+          if (/^\d{5}(?:-\d{4})?$/.test(t)) { j++; break; }
+          if (/^[A-Z]{1,2}\d[A-Z\d]?$/i.test(t) && toks[j + 1] && /^\d[A-Z]{2}$/i.test(toks[j + 1].t)) { j += 2; break; }
+          if (US.test(b)) continue;
+          if (/^[A-Z][A-Za-z'.-]*$/.test(b) && !isBrand(b) && !isMeasTok(t) && (!inKeep(b) || toks[j - 1].t.endsWith(',')) && !/:$/.test(t) && !/^(GA|EDD|DOB|ID|MRN|PATIENT|DATE|TIME|NAME)$/i.test(b)) continue;
+          break;
+        }
+        for (let k = i; k < j; k++) Object.assign(toks[k], {tag: 'FACILITY', strong: true, why: 'contact', role: undefined});
+        i = j - 1;
+      }
+    }
+    // medical schools and teaching institutions
+    for (let i = 0; i < n; i++) {
+      const b = bare(toks[i].t);
+      const school = (b === 'SCHOOL' && i > 0 && /^(MEDICAL|NURSING)$/.test(bare(toks[i - 1].t))) ||
+                     (b === 'SCHOOL' && toks[i + 1] && bare(toks[i + 1].t) === 'OF' && toks[i + 2] && /^(MEDICINE|NURSING)$/.test(bare(toks[i + 2].t)));
+      if (!school) continue;
+      let a = i, z = i;
+      if (i > 0 && /^(MEDICAL|NURSING)$/.test(bare(toks[i - 1].t))) a = i - 1;
+      else z = i + 2;
+      for (let steps = 0; a > 0 && steps < 3; steps++) {
+        const q = toks[a - 1], t = String(q.t);
+        if (!/^[A-Z][A-Za-z'’.-]*$/.test(t) || isBrand(t) || /:$/.test(t) || (inKeep(t) && !isFacility(t))) break;
+        a--;
+      }
+      for (let k = a; k <= z; k++) Object.assign(toks[k], {tag: 'FACILITY', strong: true, why: 'facility-phrase'});
+    }
+    // keepsake captions: 'BABY • LUCAS', 'Mother: Bella', 'Baby of Jenna & Gary'
+    for (let i = 0; i < n; i++) {
+      const b = bare(toks[i].t).replace(/[:=]+$/, '');
+      if (!/^(BABY|BABIES|MOTHER|MOTHERS|FATHER|MUM|MOM|MUMMY|MOMMY|DAD|DADDY|BEBE|BÉBÉ|BEBÉ|PACIENTE|PATIENTIN|NOM)$/.test(b)) continue;
+      let j = i + 1;
+      if (toks[j] && /^(OF|NAME|[•·.*:\-–—=|]+)$/i.test(toks[j].t)) j++;
+      while (toks[j] && /^[•·.*:\-–—=|]+$/.test(toks[j].t)) j++;
+      const got = [];
+      for (; j < n && got.length < 5; j++) {
+        const q = toks[j], t = String(q.t).replace(/^[•·]+|[•·]+$/g, '');
+        if (got.length && /^(?:&|AND)$/i.test(t) && toks[j + 1]) { got.push(q); continue; }
+        const c = t.replace(/[,.]$/, '');
+        if (!/^(?:[A-Z][A-Za-z'’\-]*|[A-Z]\.)$/.test(c) || c.length < 2 && !isInitial(c)) break;
+        if (inKeep(c) || isBrand(c) || /^(COMING|SOON|SHOWER|BOY|GIRL|BOYS|GIRLS|TWINS|SCAN|SCANS|DUE|BIRTHDAY|WEIGHT|WEEKS|PROFILE|MOVEMENTS?|HEART|HEARTBEAT|POSITION|KICKS?|SLEEPING|SMILING|GROWING|GROWTH|IS|ON|THE|WAY|LOVE|AT|FIRST|SIGHT|ANNOUNCEMENT)$/i.test(c)) break;
+        if (isEnglish(c) && !NAMES.has(bare(c)) && !/:$/.test(toks[i].t)) break;
+        if (q.w.conf != null && q.w.conf < 60) break;
+        got.push(q);
+        if (/[,;]$/.test(t) && !toks[j + 1]) break;
+      }
+      while (got.length && /^(?:&|AND)$/i.test(got[got.length - 1].t)) got.pop();
+      for (const q of got) if (!q.strong || q.tag === 'TEXT') Object.assign(q, {tag: 'NAME', strong: true, why: 'person-pattern'});
+    }
+    // a standalone full name printed in the middle of a keepsake or on a plain background inside the scan mask
+    if (!strict && n >= 2 && n <= 4) {
+      const titled = toks.every(k => /^[A-Z][a-z'’\-]{2,}$/.test(String(k.t)) && !inKeep(k.t) && !isBrand(k.t) && !NAME_STOP.has(bare(k.t)) && (k.w.conf == null || k.w.conf >= 80));
+      const unknown = toks.filter(k => !isEnglish(k.t) && hasVowel(k.t)).length;
+      if (titled && unknown === n && (n >= 3 || toks.some(k => NAMES.has(bare(k.t))))) {
+        for (const k of toks) if (!k.strong && (!k.tag || /^(MEAS|TEXT)$/.test(k.tag))) Object.assign(k, {tag: 'NAME', strong: true, why: 'person-pattern'});
+      }
     }
     // a bare punctuation glyph between two redacted tokens is redacted too, so the box is continuous (never a word or a readout)
     for (let i = 1; i + 1 < n; i++) if (!REDACT.has(toks[i].tag) && toks[i].tag === 'MEAS' && REDACT.has(toks[i-1].tag) && REDACT.has(toks[i+1].tag) && /^[,.\-\/'&:]+$/.test(toks[i].t)) { toks[i].tag = toks[i-1].tag; toks[i].strong = toks[i-1].strong; toks[i].role = toks[i-1].role; }
