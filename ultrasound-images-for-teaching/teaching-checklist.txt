@@ -1,0 +1,13 @@
+JustRemoveNames — Preparing ultrasound images for teaching
+
+[ ] Confirm that your institution permits teaching use and that any required consent is in place.
+[ ] Add the images, DICOM files, videos or PDFs to https://justremovenames.com.
+[ ] Keep Black out all text off to retain measurements and clinical labels.
+[ ] Turn on Black out all text only for quizzes or cases where all text should be hidden.
+[ ] Review corners, secondary panels, handwriting and every video.
+[ ] Check filenames, captions and accompanying notes.
+[ ] Add arrows or a Teaching Use Only watermark if needed.
+[ ] Download the cleaned files or create a 24-hour share link.
+[ ] Store original patient files only as your institution permits.
+
+Removing text does not replace your institution's rules on consent and data protection.
