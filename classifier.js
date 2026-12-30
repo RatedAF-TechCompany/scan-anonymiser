@@ -477,6 +477,13 @@
       if (/^[a-z][a-z'’\-]{2,},$/.test(a) && /^[a-z][a-z'’\-]{2,}$/.test(b) && !inKeep(a.slice(0, -1)) && !inKeep(b) && !isEnglish(a) && !isEnglish(b))
         for (const q of [k, nx]) { q.tag = 'NAME'; q.strong = true; q.why = 'person-pattern'; }
     }
+    // unlabelled, fully lower-case person names in the header / footer band ('john smith'): the whole phrase is 2-3 lower-case
+    // words, every word is a known first name or surname, and none is a dictionary, label, brand or keep word.
+    // Never inside the scan or the side margins, where lower-case text is annotation.
+    if (zone === 'band' && n >= 2 && n <= 3) {
+      const lowerName = k => !k.tag && /^[a-z][a-z'\u2019-]{2,}$/.test(String(k.t)) && NAMES.has(bare(k.t)) && !KEEP.has(bare(k.t)) && !inKeep(k.t) && !isBrand(k.t) && !isEnglish(k.t) && !NAME_STOP.has(bare(k.t)) && (k.w.conf == null || k.w.conf >= 70);
+      if (toks.every(lowerName)) for (const k of toks) { k.tag = 'NAME'; k.strong = true; k.why = 'person-pattern'; }
+    }
     // two or more unknown capitalised words in a row: a name (not inside the scan itself, where text is annotation)
     for (let i = 0; i < n; ) {
       let j = i; while (j < n && !toks[j].tag && isAlpha(toks[j].t) && isNameCase(toks[j].t) && bare(toks[j].t).length >= 2 && hasVowel(toks[j].t) && !NAME_STOP.has(bare(toks[j].t)) && !(j === i && /^(PT|PAT)$/.test(bare(toks[j].t)))) j++;

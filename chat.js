@@ -29,6 +29,7 @@ const freeUrl = u => { if (!u) return; try { URL.revokeObjectURL(u); } catch {} 
 const tray = [];                 // {file, kind, url}
 let chain = Promise.resolve(), busy = 0, shareInflight = 0, latest = null, seq = 0;
 let redact = {clinic: true, sonographer: true};       // the blank-out choices, kept for this visit
+let failedBatchAllText = false;   // the last batch returned nothing and was sent with "Black out all text" on
 
 // ---------- v24: "Black out all text" (opt-in, always OFF by default on every page load) ----------
 // The engine's detection list (img.dets) holds every text region it found: the identifiers it covers (on) and the readouts, measurements,
@@ -298,6 +299,7 @@ async function run(m) {
     await deleteSent(m);
     ty.row.remove();
     if (out && out.files && out.files.length) { try { window.jrnEv && jrnEv('clean'); } catch (e) {} }   // analytics: anonymous count only
+    failedBatchAllText = !out && !!m.allText;
     reply(out, imgs, allErrs, m.allText, bp.aborted);
   } catch (e) {
     console.error(e);
@@ -637,13 +639,16 @@ async function closeEditor() {
   document.documentElement.classList.remove('ed-open');
   redact = {...A.state.redact};
   try { if (edOpener && edOpener.isConnected) edOpener.focus({preventScroll: true}); } catch {}
-  const r = latest;
-  if (r && r.allText && !busy && A.state.images.length) applyAllText(A.state.images); if (window.JRNAllText) A.state.images.forEach(i => { for (const d of i.dets) if (d.src === 'alltext') d.on = true; });   // v20: edits in the editor never uncover text of an all-text batch
+  // A reply that is no longer editable belongs to an earlier batch (a later batch replaced the scans and returned nothing),
+  // so it is not the reply for the scans now in the editor.
+  const r = latest && latest.editable ? latest : null;
+  const batchAllText = r ? !!r.allText : !!failedBatchAllText;   // an all-text batch that returned nothing still gets all text blacked out
+  if (batchAllText && !busy && A.state.images.length) applyAllText(A.state.images); if (window.JRNAllText) A.state.images.forEach(i => { for (const d of i.dets) if (d.src === 'alltext') d.on = true; });   // v20: edits in the editor never uncover text of an all-text batch
   const curSig = A.layoutSig() + '|ex:' + A.state.images.map(im => (A.canExportImage ? A.canExportImage(im) : (im.ocr === 'done' && !im.ocrFailed)) ? '1' : '0').join('');
-  if (!busy && r && r.editable && A.state.images.length && curSig !== r.sig) await regen(r);
+  if (!busy && r && A.state.images.length && curSig !== r.sig) await regen(r);
   else if (!busy && !r && A.state.images.length && A.state.images.some(im => A.canExportImage && A.canExportImage(im))) {
     const out = await A.makeOutputs({set textContent(v) {}, get textContent() { return ''; }}, 'Making the clean copy');
-    if (out && out.files && out.files.length) reply({sig: out.sig, files: out.files, pdfSessions: [], origFiles: []}, A.state.images.slice(), [], false, false);
+    if (out && out.files && out.files.length) reply({sig: out.sig, files: out.files, pdfSessions: [], origFiles: []}, A.state.images.slice(), [], batchAllText, false);
   }
 }
 async function regen(r) {
