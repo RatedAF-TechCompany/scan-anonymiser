@@ -144,10 +144,10 @@
   // v12: small words that join the parts of one clinic name ('Window to the Womb', 'Centre for Fetal Care', 'Queen Charlotte's and Chelsea')
   const CONNECT = /^(TO|THE|OF|AT|IN|AND|&|FOR|BY|ON|-|–|\/|ST\.?)$/;
   // v12: machine settings whose value OCR can misread as a clock time ('PI 11.00' read as 'PI 11:00'): never a time of day
-  const SETTING_BEFORE = new Set(W('PI RI MI TI TIS TIB TIC GN GAIN DR DYN FR FPS PRF WF SV AO PWR POWER FRQ FREQ HZ DB CRI SRI PRS PRC'));
+  const SETTING_BEFORE = new Set(W('PI RI MI TI TIS TIB TIC GN GAIN DR DYN FR FPS PRF WF SV AO PWR POWER FRQ FREQ HZ DB CRI SRI PRS PRC AC BPD HC FL CRL EFW GA HL OFD NT'));
   // v12: clinic and scan-studio names that are made of ordinary words (so no word in them looks like a clinic on its own)
   const LBL_TYPO = {NEME: 'NAME', NAMC: 'NAME', NANE: 'NAME', NAIME: 'NAME', NARNE: 'NAME', NAMF: 'NAME'};   // v15: OCR slips on the 'Name' label of a screen photo
-  const KNOWN_CLINICS = ['WINDOW TO THE WOMB', 'TO THE WOMB', 'BABYBOND', 'BABY BOND', 'ULTRASOUND DIRECT', 'SNEAK PEEK', 'BABY SCAN STUDIO', 'CENTRE FOR FETAL CARE', 'FETAL MEDICINE CENTRE', 'LONDON ULTRASOUND CENTRE', 'THE ULTRASOUND SUITE', 'FIRST SCAN'];
+  const KNOWN_CLINICS = ['WINDOW TO THE WOMB', 'TO THE WOMB', 'BABYBOND', 'BABY BOND', 'ULTRASOUND DIRECT', 'SNEAK PEEK', 'BABY SCAN STUDIO', 'CENTRE FOR FETAL CARE', 'FETAL MEDICINE CENTRE', 'LONDON ULTRASOUND CENTRE', 'THE ULTRASOUND SUITE', 'FIRST SCAN', 'POINT OF CARE OB', 'POINT OF CARE', 'FETAL WELLBEING UNIT', 'BREAST & PELVIS UNIT', 'BREAST AND PELVIS UNIT'];
   const ID_LBL = /^(ID|IDS|PID|MRN|MR#|MRN#|UR|URN|NHS|CHI|HOSPNO|HOSP|NO|NO\.|NUM|NUMBER|ACC|ACC#|ACC\.|ACCESSION|ACCNO|EXAM#|STUDY|STUDYID|ENCOUNTER|CASE|FOLIO|REG|REGNO|INS|POLICY|PHONE|TEL|MOB|MOBILE|ADDR|ADDRESS|EMAIL|NIN|SSN|PASSPORT|POSTCODE|ZIPCODE|ZIP|TELEPHONE|#)$/;
   const PERS_LBL = /^(DOB|D\.O\.B|D\.O\.B\.|BIRTH|BIRTHDATE|BORN)$/;                    // v10: age, sex, weight, height, BMI and parity are not identifiers
   const DATE_LBL = /^(DATE|DATED|LMP|EDD|EDC|DOB|D\.O\.B|D\.O\.B\.|EXAM|EXAMDATE|STUDYDATE|SCAN|SCANDATE|TIME|ON|DUE|BIRTH|VISIT)$/;
@@ -171,7 +171,7 @@
   ];
   const TIME_RE = [
     {re: /\b(\d{1,2})\s?[:h]\s?(\d{2})(?:\s?:\s?(\d{2}))?(?:\s?[AP]\.?M\.?)?\b/gi, ok: m => +m[1] <= 23 && +m[2] <= 59 && (m[3] == null || +m[3] <= 59)},
-    {re: /\b(\d{1,2})\s?[AP]\.?M\b/gi, ok: m => +m[1] >= 1 && +m[1] <= 12},
+    {re: /(?<![.,\d])\b(\d{1,2})\s?[AP]\.?M\b/gi, ok: m => +m[1] >= 1 && +m[1] <= 12},
   ];
   const ID_RE = [
     /\(\d{3}\)\s?\d{3}[- .]?\d{4}\b/g,                                         // (212) 555-8800
@@ -337,7 +337,20 @@
     for (let i = 0; i < n; i++) {
       const k = toks[i], u = k.u, b = bare(k.t);
       if (k.strong) continue;
-      if (/\^/.test(k.t) && /[A-Za-z]{2}/.test(k.t)) { k.tag = 'NAME'; k.strong = true; k.why = 'dicom-name'; continue; }   // MENSAH^AKOSUA
+      if ((/\^/.test(k.t) || /[A-Za-z]{2,}[”"“™][A-Za-z]{1,}/.test(k.t)) && /[A-Za-z]{2}/.test(k.t)) { k.tag = 'NAME'; k.strong = true; k.why = 'dicom-name'; continue; }   // MENSAH^AKOSUA, THOMPSON”CLAIRE™M
+      if (strict && /^[A-Z]{8,24}$/.test(k.t) && !inKeep(k.t) && !isEnglish(k.t)) {
+        let hitCaret = false;
+        for (let ci = 3; ci <= k.t.length - 4; ci++) {
+          if ('TAIVY1'.includes(k.t[ci]) && NAMES.has(k.t.slice(0, ci)) && NAMES.has(k.t.slice(ci + 1))) { hitCaret = true; break; }
+        }
+        if (hitCaret) { k.tag = 'NAME'; k.strong = true; k.why = 'dicom-name'; continue; }
+      }
+      if (/^[A-Z]{1,4}\/[A-Z][A-Za-z'-]{2,},?$/.test(k.t)) {
+        const rhs = k.t.split('/')[1].replace(/,$/, '');
+        if (!inKeep(rhs) && !isBrand(rhs) && (NAMES.has(bare(rhs)) || k.t.endsWith(',') || (toks[i + 1] && NAMES.has(bare(toks[i + 1].t))))) {
+          k.tag = 'NAME'; k.strong = true; k.why = 'slash-name'; continue;
+        }
+      }
       if (/@/.test(k.t) || /^\+?\d[\d\s\-]{8,}$/.test(k.t) && !/^(?:19|20)\d{2}-\d{2}-\d{2}$/.test(k.t)) { k.tag = 'ID'; k.strong = true; k.why = 'contact'; continue; }
       const meas = isMeasTok(k.t);
       if (!meas) {
@@ -460,6 +473,24 @@
       }
     }
     toks.forEach(k => { if (k.tag === 'FAC?') k.tag = null; });
+    // v16: in strict header band, a common first name paired with a clinical-word surname ('Dean Echo', 'Grace Liver') without adjacent digits/units is a patient name
+    if (strict) {
+      const CLIN_SUR = new Set(W('ECHO HEART LENS LIVER SPINE CYST ARTERY KIDNEY PELVIS FETUS CERVIX PORTAL GALL VEIN'));
+      const CLIN_FIRST = new Set(W('DEAN JOY IRIS AMBER GRACE RUBY HAZEL MARK LUKE ROSE MAY JUNE GRANT COLE FAYE'));
+      for (let i = 0; i + 1 < n; i++) {
+        const a = toks[i], b = toks[i + 1];
+        if (a.strong || b.strong) continue;
+        const ab = bare(a.t), bb = bare(b.t);
+        if (!/^[A-Z][a-z]+$|^[A-Z]{2,}$/.test(a.t.replace(/,$/, '')) || !/^[A-Z][a-z]+$|^[A-Z]{2,}$/.test(b.t.replace(/,$/, ''))) continue;
+        if (/:$/.test(a.t) || /:$/.test(b.t)) continue;
+        const nx = toks[i + 2];
+        if (nx && (/^\d/.test(nx.t) || /^(NORMAL|IDENTIFIED|PRESENT|ABSENT)$/i.test(bare(nx.t)))) continue;
+        if (((NAMES.has(ab) || CLIN_FIRST.has(ab)) && CLIN_SUR.has(bb)) || (CLIN_SUR.has(ab) && (NAMES.has(bb) || CLIN_FIRST.has(bb)) && a.t.endsWith(','))) {
+          a.tag = 'NAME'; a.strong = true; a.why = 'person-pattern';
+          b.tag = 'NAME'; b.strong = true; b.why = 'person-pattern';
+        }
+      }
+    }
     // person patterns without a label: 'KWAME A.', 'A. Mensah', 'MENSAH, AKOSUA'
     for (let i = 0; i < n; i++) {
       const k = toks[i], nx = toks[i + 1]; if (!nx) continue;

@@ -1699,6 +1699,7 @@ function sniffKind(h) {   // h: first 144 bytes. -> {kind: 'dicom'|'heic'|'image
   if (_asc(h, 0, 3) === 'GIF') return {kind: 'image', sub: 'GIF', mime: 'image/gif'};
   if (_asc(h, 0, 2) === 'BM' && h.length > 14 && h[6] === 0 && h[7] === 0 && h[8] === 0 && h[9] === 0) return {kind: 'image', sub: 'BMP', mime: 'image/bmp'};
   if (h.length >= 12 && _asc(h, 0, 4) === 'RIFF' && _asc(h, 8, 12) === 'WEBP') return {kind: 'image', sub: 'WEBP', mime: 'image/webp'};
+  if ((h[0] === 0x49 && h[1] === 0x49 && h[2] === 0x2A && h[3] === 0x00) || (h[0] === 0x4D && h[1] === 0x4D && h[2] === 0x00 && h[3] === 0x2A)) return {kind: 'tiff', sub: 'TIFF', mime: 'image/tiff'};
   if (h.length >= 12 && _asc(h, 4, 8) === 'ftyp') {
     const b = _asc(h, 8, 12);
     if (/^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(b)) return {kind: 'heic', sub: 'HEIC'};
@@ -1717,7 +1718,7 @@ function sniffKind(h) {   // h: first 144 bytes. -> {kind: 'dicom'|'heic'|'image
   return {kind: null};
 }
 const fileExt = n => { const m = /\.([A-Za-z0-9]{1,5})$/.exec(String(n || '')); return m ? m[1].toLowerCase() : ''; };
-const KNOWN_EXT = /^(dcm|dicom|dic|ima|jpe?g|jfif|png|gif|bmp|webp|avif|heic|heif|mp4|m4v|mov|qt|webm|mkv|3gp)$/;
+const KNOWN_EXT = /^(dcm|dicom|dic|ima|jpe?g|jfif|png|gif|bmp|webp|avif|tiff?|heic|heif|mp4|m4v|mov|qt|webm|mkv|3gp)$/;
 async function sniffFile(f) { try { return sniffKind(new Uint8Array(await f.slice(0, 144).arrayBuffer())); } catch { return {kind: null}; } }
 // Walks dropped folders (FileSystemEntry objects, taken synchronously in the drop event). Only recognised scans are returned.
 const FOLDER_MAX_FILES = 400, FOLDER_MAX_DEPTH = 6;
@@ -1744,6 +1745,65 @@ async function decodeFile(file) {
   const ext = fileExt(file.name), type = file.type || '';
   // v11: the first bytes decide; the name and the MIME type are only used when the bytes are not recognised
   const isHeic = sk.kind === 'heic' || (!sk.kind && (/heic|heif/.test(type) || ext === 'heic' || ext === 'heif'));
+  async function decodeTiff(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const le = bytes[0] === 0x49;
+  const u16 = o => dv.getUint16(o, le), u32 = o => dv.getUint32(o, le);
+  const ifdOff = u32(4), nEnt = u16(ifdOff);
+  const tags = {};
+  const SZ = {1:1, 2:1, 3:2, 4:4, 5:8, 6:1, 7:1, 8:2, 9:4, 10:8};
+  for (let i = 0; i < nEnt; i++) {
+    const o = ifdOff + 2 + i * 12, tag = u16(o), typ = u16(o + 2), cnt = u32(o + 4);
+    const sz = (SZ[typ] || 1) * cnt;
+    const valOff = sz <= 4 ? o + 8 : u32(o + 8);
+    const vals = [];
+    for (let j = 0; j < cnt; j++) {
+      if (typ === 3) vals.push(u16(valOff + j * 2));
+      else if (typ === 4) vals.push(u32(valOff + j * 4));
+      else vals.push(bytes[valOff + j]);
+    }
+    tags[tag] = cnt === 1 ? vals[0] : vals;
+  }
+  const W = tags[256], H = tags[257], comp = tags[259] || 1, photo = tags[262] ?? 2, spp = tags[277] || 1;
+  const offsets = [].concat(tags[273] || []), counts = [].concat(tags[279] || []);
+  const rps = tags[278] || H;
+  if (!W || !H || !offsets.length) throw new Error('Could not read TIFF dimensions.');
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d'), id = ctx.createImageData(W, H), out = id.data;
+  async function inflate(chunk) {
+    if (comp === 1) return chunk;
+    if (comp === 8 || comp === 32946) {
+      const ds = new DecompressionStream('deflate');
+      const wr = ds.writable.getWriter(); wr.write(chunk); wr.close();
+      return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+    }
+    throw new Error('Unsupported TIFF compression (' + comp + ').');
+  }
+  let row = 0;
+  for (let s = 0; s < offsets.length && row < H; s++) {
+    const raw = await inflate(bytes.subarray(offsets[s], offsets[s] + counts[s]));
+    const rowsHere = Math.min(rps, H - row);
+    for (let r = 0; r < rowsHere; r++) {
+      const y = row + r;
+      for (let x = 0; x < W; x++) {
+        const si = (r * W + x) * spp, di = (y * W + x) * 4;
+        if (spp === 1) {
+          const v = photo === 0 ? 255 - raw[si] : raw[si];
+          out[di] = out[di+1] = out[di+2] = v; out[di+3] = 255;
+        } else {
+          out[di] = raw[si]; out[di+1] = raw[si+1]; out[di+2] = raw[si+2]; out[di+3] = spp >= 4 ? raw[si+3] : 255;
+        }
+      }
+    }
+    row += rowsHere;
+  }
+  ctx.putImageData(id, 0, 0);
+  return {kind: 'IMAGE', sub: 'TIFF', canvas: c, note: 'TIFF ' + W + 'x' + H + '. Metadata removed.'};
+}
+  if (sk.kind === 'tiff' || (!sk.kind && (ext === 'tif' || ext === 'tiff' || type === 'image/tiff'))) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return await decodeTiff(bytes);
+  }
   if (sk.kind === 'dicom' || (!sk.kind && (ext === 'dcm' || ext === 'dicom' || ext === 'dic' || type === 'application/dicom'))) return decodeDicom(new Uint8Array(await file.arrayBuffer()), isDicm, !!sk.explicit);
   if (isHeic) {
     try { return {canvas: bitmapToCanvas(await createImageBitmap(file, {imageOrientation:'from-image'})), kind:'HEIC'}; } catch { /* use heic2any */ }
@@ -2158,7 +2218,8 @@ function printPanels(t) {
       }
       const bw = x1-x0+1, bh = y1-y0+1;
       if (bw < .14*w || bh < .10*h || tail < .025*w*h || tail/(bw*bh) < .48) continue;
-      if (bw > .94*w && bh > .85*h) continue;
+      const fullFrame = bw > .94*w && bh > .85*h;
+      if (fullFrame && tail/(bw*bh) > .88) continue;
       // estimate the slope of the panel's upper edge for a tilted photograph
       const pts = [];
       for (let x = Math.round(x0 + bw*.12); x <= Math.round(x1 - bw*.12); x++) {
@@ -2169,8 +2230,9 @@ function printPanels(t) {
         const mx = pts.reduce((a,p)=>a+p[0],0)/pts.length, my = pts.reduce((a,p)=>a+p[1],0)/pts.length;
         let num=0, den=0; for (const [x,y] of pts) { num += (x-mx)*(y-my); den += (x-mx)*(x-mx); }
         slope = den ? num/den : 0;
-        if (Math.abs(slope) > .2 || Math.abs(slope) < .012) slope = 0;
+        if (Math.abs(slope) > .34 || Math.abs(slope) < .012) slope = 0;
       }
+      if (fullFrame && Math.abs(slope) < .035) continue;   // keep the original handling of upright full-frame scans
       out.push({x:x0/S, y:y0/S, w:Math.min(t.w-x0/S,bw/S), h:Math.min(t.h-y0/S,bh/S), slope});
     }
     out.sort((a,b)=>a.y-b.y || a.x-b.x);
@@ -2195,7 +2257,7 @@ async function readPrintPanels(t, w, words, weak) {
   const tiles = [];
   let totalH = gap;
   for (const p of panels) {
-    const sh = Math.min(p.h, Math.max(16, p.h*.22 + Math.abs(p.slope)*p.w));
+    const sh = Math.min(p.h, Math.max(16, p.h*(Math.abs(p.slope) > .2 ? .26 : .22) + Math.abs(p.slope)*p.w));
     const sc = Math.min(4, maxW / p.w);
     const tw = Math.max(8, Math.round(p.w*sc)), th = Math.max(8, Math.round(sh*sc));
     tiles.push({p,sh,sc,tw,th,y:totalH}); totalH += th + gap;
@@ -2300,9 +2362,21 @@ async function readWords(t, passes, onPass, prog) {
         cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
         cx.drawImage(t.canvas, 0, y0, t.w, bh0, 0, 0, cw, ch);
         const id = cx.getImageData(0, 0, cw, ch), d = id.data;
-        let hasInk = false;
-        for (let i = 0; i < d.length; i += 64) { if (Math.max(d[i], d[i+1], d[i+2]) > 65) { hasInk = true; break; } }
-        if (!hasInk) continue;
+        let lo = 255, hi = 0;
+        for (let i = 0; i < d.length; i += 16) {
+          const v = Math.max(d[i], d[i+1], d[i+2]);
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+        if (hi <= 32) continue;
+        if (hi < 145 && hi - lo >= 18) {
+          const k = 255 / (hi - lo);
+          for (let i = 0; i < d.length; i += 4) {
+            d[i] = Math.min(255, Math.max(0, (d[i] - lo) * k));
+            d[i+1] = Math.min(255, Math.max(0, (d[i+1] - lo) * k));
+            d[i+2] = Math.min(255, Math.max(0, (d[i+2] - lo) * k));
+          }
+        }
         PixelCore.thresholdForOcr(d, 'adapt', 16, cw, ch);
         cx.putImageData(id, 0, 0);
         stripBytes = await canvasToPngBytes(c);
@@ -2331,7 +2405,7 @@ async function readWords(t, passes, onPass, prog) {
     }
     if (added && onPass) onPass(passes.length - 1, passes.length, dedupeWords(words), dedupeWords(weak));
   }
-  if (!t.vid && t.canvas && (t._screen || screenLike(t) || printPanels(t).length >= 2)) {
+  if (!t.vid && t.canvas && (t._screen || screenLike(t) || printPanels(t).some(p => Math.abs(p.slope) > 0) || printPanels(t).length >= 2)) {
     try {
       const pw = [], pweak = [];
       if (await readPrintPanels(t, w, pw, pweak)) {
@@ -2342,6 +2416,123 @@ async function readWords(t, passes, onPass, prog) {
         if (onPass) onPass(passes.length - 1, passes.length, dedupeWords(words), dedupeWords(weak));
       }
     } catch (panelErr) { console.error(panelErr); }
+  }
+  // v16: Auto-orientation fallback for 90 / 180 / 270 rotated scans
+  if (!t.vid && t.canvas && t.w >= 200 && t.h >= 200) {
+    const topWords0 = words.filter(r => r.y < t.h * 0.16 && r.conf >= 68 && /[A-Za-z0-9]{3}/.test(r.text)).length;
+    if (words.length < 8 || topWords0 < 2) {
+      const probeMax = 900;
+      let bestDeg = 0, bestScore = words.filter(r => r.conf >= 65 && /[A-Za-z0-9]{3}/.test(r.text)).length, bestData = null, bestSc = 1, bestW = 0, bestH = 0;
+      for (const deg of [90, 180, 270]) {
+        const rw = deg === 180 ? t.w : t.h, rh = deg === 180 ? t.h : t.w;
+        const sc = Math.min(1.5, probeMax / Math.max(rw, rh));
+        const cw = Math.max(32, Math.round(rw * sc)), ch = Math.max(32, Math.round(rh * sc));
+        const rc = document.createElement('canvas'); rc.width = cw; rc.height = ch;
+        try {
+          const rx = rc.getContext('2d', {willReadFrequently: true});
+          rx.translate(cw / 2, ch / 2); rx.rotate(deg * Math.PI / 180);
+          rx.drawImage(t.canvas, -t.w * sc / 2, -t.h * sc / 2, t.w * sc, t.h * sc);
+          rx.setTransform(1, 0, 0, 1, 0, 0);
+          const id = rx.getImageData(0, 0, cw, ch);
+          PixelCore.thresholdForOcr(id.data, 'adapt', 16, cw, ch);
+          rx.putImageData(id, 0, 0);
+          const bts = await canvasToPngBytes(rc);
+          const {data} = await w.recognize(bts);
+          const good = ((data && data.words) || []).filter(wd => wd.confidence >= 60 && /[A-Za-z0-9]{3}/.test(wd.text||''));
+          if (good.length > bestScore + 1 && good.length >= 4) {
+            bestScore = good.length; bestDeg = deg; bestData = data; bestSc = sc; bestW = rw; bestH = rh;
+          }
+        } catch (e) {} finally { releaseCanvas(rc); }
+      }
+      if (bestDeg && bestData) {
+        t._rot = bestDeg; t._rotW = bestW; t._rotH = bestH;
+        const mapBack = (x0, y0, x1, y1) => {
+          const pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([rx, ry]) => {
+            if (bestDeg === 90) return [ry, t.h - rx];
+            if (bestDeg === 180) return [t.w - rx, t.h - ry];
+            return [t.w - ry, rx];
+          });
+          const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+          const ox0 = Math.max(0, Math.min(...xs)), oy0 = Math.max(0, Math.min(...ys));
+          const ox1 = Math.min(t.w, Math.max(...xs)), oy1 = Math.min(t.h, Math.max(...ys));
+          return {x: ox0, y: oy0, w: Math.max(2, ox1 - ox0), h: Math.max(2, oy1 - oy0)};
+        };
+        words.length = 0; weak.length = 0;
+        for (const wd of (bestData.words || [])) {
+          const tx = (wd.text || '').trim(), alnum = (tx.match(/[A-Za-z0-9]/g) || []).length;
+          if (!alnum || wd.confidence < 40) continue;
+          const b = wd.bbox;
+          const mapped = mapBack(b.x0 / bestSc, b.y0 / bestSc, b.x1 / bestSc, b.y1 / bestSc);
+          words.push({...mapped, text: tx, conf: Math.round(wd.confidence), src: 'ocr', _rx: b.x0 / bestSc, _ry: b.y0 / bestSc, _rw: (b.x1 - b.x0) / bestSc, _rh: (b.y1 - b.y0) / bestSc, _rotW: bestW, _rotH: bestH});
+        }
+        // Also run a high-res top header strip pass on the upright rotated canvas
+        try {
+          const shR = Math.max(36, Math.round(bestH * 0.15)), scR = Math.min(2.5, 2200 / bestW);
+          const cwR = Math.round(bestW * scR), chR = Math.round(shR * scR);
+          const hc = document.createElement('canvas'); hc.width = cwR; hc.height = chR;
+          try {
+            const hx = hc.getContext('2d', {willReadFrequently: true});
+            const fc = document.createElement('canvas'); fc.width = bestW; fc.height = bestH;
+            try {
+              const fx = fc.getContext('2d', {willReadFrequently: true});
+              fx.translate(bestW / 2, bestH / 2); fx.rotate(bestDeg * Math.PI / 180);
+              fx.drawImage(t.canvas, -t.w / 2, -t.h / 2);
+              hx.drawImage(fc, 0, 0, bestW, shR, 0, 0, cwR, chR);
+            } finally { releaseCanvas(fc); }
+            const hid = hx.getImageData(0, 0, cwR, chR);
+            PixelCore.thresholdForOcr(hid.data, 'adapt', 16, cwR, chR);
+            hx.putImageData(hid, 0, 0);
+            const hbts = await canvasToPngBytes(hc);
+            const {data: hdata} = await w.recognize(hbts);
+            for (const wd of ((hdata && hdata.words) || [])) {
+              const tx = (wd.text || '').trim(), alnum = (tx.match(/[A-Za-z0-9]/g) || []).length;
+              if (!alnum || wd.confidence < 45) continue;
+              const b = wd.bbox;
+              const rx0 = b.x0 / scR, ry0 = b.y0 / scR, rx1 = b.x1 / scR, ry1 = b.y1 / scR;
+              const mapped = mapBack(rx0, ry0, rx1, ry1);
+              words.push({...mapped, text: tx, conf: Math.round(wd.confidence), src: 'ocr', _rx: rx0, _ry: ry0, _rw: rx1 - rx0, _rh: ry1 - ry0, _rotW: bestW, _rotH: bestH});
+            }
+          } finally { releaseCanvas(hc); }
+        } catch (e) {}
+        if (onPass) onPass(passes.length - 1, passes.length, dedupeWords(words), dedupeWords(weak));
+      }
+    }
+  }
+  // v16: Sharpened header strip pass when top header has very few words (recovers blurred phone photos)
+  if (!t.vid && !t._rot && t.canvas && t.w >= 300 && t.h >= 200) {
+    const topConf = words.filter(r => r.y < t.h * 0.14 && r.conf >= 65).length;
+    if (topConf < 8) {
+      const sh = Math.max(24, Math.round(t.h * 0.14)), sc = Math.min(3, 2400 / t.w);
+      const cw = Math.round(t.w * sc), ch = Math.round(sh * sc);
+      const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+      try {
+        const cx = c.getContext('2d', {willReadFrequently: true});
+        cx.drawImage(t.canvas, 0, 0, t.w, sh, 0, 0, cw, ch);
+        const id = cx.getImageData(0, 0, cw, ch), d = id.data, src = new Uint8ClampedArray(d);
+        for (let y = 1; y < ch - 1; y++) {
+          for (let x = 1; x < cw - 1; x++) {
+            const p = (y * cw + x) * 4;
+            for (let chn = 0; chn < 3; chn++) {
+              const v = 5 * src[p + chn] - src[p - 4 + chn] - src[p + 4 + chn] - src[p - cw * 4 + chn] - src[p + cw * 4 + chn];
+              d[p + chn] = v < 0 ? 0 : v > 255 ? 255 : v;
+            }
+          }
+        }
+        PixelCore.thresholdForOcr(d, 'localW', 10, cw, ch);
+        cx.putImageData(id, 0, 0);
+        const bts = await canvasToPngBytes(c);
+        const {data} = await w.recognize(bts);
+        for (const wd of (data && data.words) || []) {
+          const tx = (wd.text || '').trim(), alnum = (tx.match(/[A-Za-z0-9]/g) || []).length;
+          if (alnum < 2 || wd.confidence < 60) continue;
+          const b = wd.bbox, bw = (b.x1 - b.x0) / sc, bh = (b.y1 - b.y0) / sc;
+          if (bh > t.h * 0.2 || bw > t.w * 0.9 || bh < 3) continue;
+          const r = {x: b.x0 / sc, y: b.y0 / sc, w: bw, h: bh, text: tx, conf: Math.round(wd.confidence), src: 'ocr'};
+          if (!words.some(o => overlap(o, r) > .35 * Math.min(o.w * o.h, r.w * r.h) && o.conf >= r.conf)) words.push(r);
+        }
+        if (onPass) onPass(passes.length - 1, passes.length, dedupeWords(words), dedupeWords(weak));
+      } catch (e) {} finally { releaseCanvas(c); }
+    }
   }
   ocrCtx = null;
   return {words: dedupeWords(words), weak: dedupeWords(weak)};
@@ -2359,6 +2550,23 @@ function keepTok(tok) {
 }
 const positiveKeep = sp => /^(MEAS|LABEL)$/.test(sp.cls) && String(sp.text).split(/\s+/).every(keepTok);
 function spansBase(t, words, weak) {
+  if (t._rot && words.length && words[0]._rx != null) {
+    const rw = t._rotW || (t._rot === 180 ? t.w : t.h), rh = t._rotH || (t._rot === 180 ? t.h : t.w);
+    const rctx = {W: rw, H: rh, inCone: () => false, screen: false};
+    const rws = words.map((w, i) => ({...w, x: w._rx, y: w._ry, w: w._rw, h: w._rh, _i: i}));
+    const mapSpan = sp => {
+      const pts = [[sp.x, sp.y], [sp.x + sp.w, sp.y], [sp.x + sp.w, sp.y + sp.h], [sp.x, sp.y + sp.h]].map(([rx, ry]) => {
+        if (t._rot === 90) return [ry, t.h - rx];
+        if (t._rot === 180) return [t.w - rx, t.h - ry];
+        return [t.w - ry, rx];
+      });
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      const ox0 = Math.max(0, Math.min(...xs)), oy0 = Math.max(0, Math.min(...ys));
+      const ox1 = Math.min(t.w, Math.max(...xs)), oy1 = Math.min(t.h, Math.max(...ys));
+      return {...sp, x: ox0, y: oy0, w: Math.max(2, ox1 - ox0), h: Math.max(2, oy1 - oy0), ws: []};
+    };
+    return ScanClassifier.classify(rws, rctx).filter(sp => sp.redact || /[A-Za-z0-9]{2}/.test(sp.text)).map(mapSpan);
+  }
   const ctx = {W: t.w, H: t.h, inCone: r => inCone(t, r), screen: !!t._screen};
   if (!t.vid && !t.safe && t._panels && t._panels.length) ctx.zoneFn = r => panelHeader(t, r) ? 'band' : ScanClassifier.zoneOf(r, {W: t.w, H: t.h, inCone: q => inCone(t, q)});
   // v10: video frames use the same name / date / ID rules as pictures. Everything outside the scan sector is treated like a banner:
@@ -2370,7 +2578,7 @@ function spansBase(t, words, weak) {
     const all = [...ws, ...weak.map((w, i) => ({...w, _i: ws.length + i}))];
     for (const sp of ScanClassifier.classify(all, ctx)) {
       const hasWeak = sp.ws.some(w => w._i >= ws.length);
-      if (hasWeak && sp.redact && sp.strong && (WEAK_OK.test(sp.cls) || (sp.cls === 'NAME' && (sp.whys || []).some(y => WEAK_WHY.test(y))))) spans.push({...sp, weakRead: true});
+      if (hasWeak && sp.redact && sp.strong && (WEAK_OK.test(sp.cls) || (sp.cls === 'NAME' && ((sp.whys || []).some(y => WEAK_WHY.test(y)) || ((sp.whys || []).includes('person-pattern') && (sp.conf >= 55 || (sp.ws || []).some(w => ScanClassifier.NAMES.has(String(w.text || '').toUpperCase().replace(/[^A-Z]/g, ''))))))))) spans.push({...sp, weakRead: true});
       else if (hasWeak && !sp.redact && /^(MEAS|LABEL)$/.test(sp.cls) && /[A-Za-z0-9]{2}/.test(sp.text) && String(sp.text).split(/\s+/).every(keepTok)) spans.push({...sp, weakRead: true});   // a faint readout is still a readout: protects it from the unread-mark net
     }
   }
@@ -2645,6 +2853,92 @@ function contextIdentitySpans(t, spans, words, weak) {
     if(!medical && z===idx)continue;
     if(!(w.y<t.h*.2 || w.y>t.h*.85 || panelHeader(t,w) || !inCone(t,w)))continue;
     mark(union(run),'FACILITY','facility-phrase','clinic');
+  }
+
+  // Tilted print headers: OCR can split the rest of a name into fragments that the horizontal line grouping misses.
+  if (!t._rot) {
+    const inkWords = [...words, ...weak, ...(t._panelWords || []), ...(t._panelWeak || [])];
+    for (const p of (t._panels || [])) {
+      if (Math.abs(p.slope || 0) < .035) continue;
+      for (const s of [...out, ...add]) {
+        if (!s.redact || s.cls !== 'NAME' || !panelHeader(t, s)) continue;
+        const cx = s.x + s.w / 2;
+        if (cx < p.x || cx > p.x + p.w) continue;
+        let end = s.x + s.w, cy = s.y + s.h / 2 + p.slope * (end - cx);
+        const lh = Math.max(6, Math.min(s.h, ...((s.ws && s.ws.length) ? s.ws.map(w => w.h) : [s.h])));
+        let changed = false, minY = s.y, maxY = s.y + s.h;
+        const cands = inkWords.filter(w => w.x >= s.x && w.x + w.w > s.x + s.w - 2 && panelHeader(t, w)).sort((a, b) => a.x - b.x);
+        for (let pass = 0; pass < 4; pass++) {
+          for (const w of cands) {
+            if (w.x + w.w <= end + 1) continue;
+            const tx = String(w.text || '').trim();
+            if (!/^[A-Za-z][A-Za-z',.-]*$/.test(tx)) continue;
+            if (/^(MI|TIS|TIB|TI|GA|EDD|BPD|HC|AC|FL|CRL|DOB|MRN|ID|NAME|PATIENT|RT|LT|LONG|TRANS|SAG)$/i.test(tx.replace(/[.,:]$/, ''))) continue;
+            if (tx.length > 2 && clinical(tx)) continue;
+            const expected = cy + p.slope * (w.x + w.w / 2 - end);
+            const wc = w.y + w.h / 2;
+            if (Math.abs(wc - expected) > .65 * Math.max(lh, Math.min(w.h, lh * 1.6))) continue;
+            if (w.x - end > 1.1 * lh || w.h > lh * 2.2) continue;
+            end = w.x + w.w; cy = wc;
+            minY = Math.min(minY, w.y); maxY = Math.max(maxY, w.y + w.h);
+            changed = true;
+          }
+        }
+        if (changed) mark({x:s.x, y:minY, w:end-s.x, h:maxY-minY, text:s.text, conf:s.conf}, 'NAME', 'tilted-name', s.cat || 'patient');
+      }
+    }
+  }
+
+  // A header timestamp can be readable while the blurred date immediately before it is not.
+  // Recover that preceding text from pixels, unless OCR identifies it as a clinical readout or a field label.
+  if (!t._rot && !isVid(t)) {
+    try {
+      const times = [...out, ...add].filter(s => s.redact && s.cls === 'TIME' &&
+        (s.y < t.h * .14 || s.y > t.h * .86) && s.h >= 5);
+      for (const s of times) {
+        const lh = s.h, padY = Math.max(2, Math.round(lh * .2));
+        const x0 = Math.max(0, Math.floor(s.x - lh * 11)), x1 = Math.min(t.w, Math.ceil(s.x));
+        const y0 = Math.max(0, Math.floor(s.y - padY)), y1 = Math.min(t.h, Math.ceil(s.y + lh + padY));
+        const cw = x1 - x0, ch = y1 - y0;
+        if (cw < lh * 3 || ch < 3) continue;
+        const px = t.canvas.getContext('2d', {willReadFrequently:true}).getImageData(x0,y0,cw,ch).data;
+        const lum = (x,y) => { const i=(y*cw+x)*4; return .299*px[i]+.587*px[i+1]+.114*px[i+2]; };
+        const samples=[];
+        for(let x=0;x<cw;x++){samples.push(lum(x,0));samples.push(lum(x,ch-1));}
+        samples.sort((a,b)=>a-b);
+        const bg=samples[samples.length>>1];
+        let maxDiff=0;
+        for(let y=0;y<ch;y++)for(let x=0;x<cw;x++)maxDiff=Math.max(maxDiff,Math.abs(lum(x,y)-bg));
+        if(maxDiff<28)continue;
+        const threshold=Math.max(18,maxDiff*.22);
+        const cols=[];
+        for(let x=0;x<cw;x++){let n=0;for(let y=0;y<ch;y++)if(Math.abs(lum(x,y)-bg)>threshold)n++;cols.push(n>0);}
+        let right=cw-1;
+        while(right>=0&&!cols[right])right--;
+        if(right<0 || cw-1-right>lh*1.2)continue;
+        let left=right,gap=0,start=right;
+        for(let x=right;x>=0;x--){
+          if(cols[x]){left=x;gap=0;}else{
+            gap++;
+            if(gap>=Math.max(3,lh*.55))break;
+          }
+        }
+        if(left===0)continue; // no clear boundary within the search area
+        const width=start-left+1;
+        if(width<lh*2.5 || width>lh*10)continue;
+        let top=ch,bottom=-1;
+        for(let x=left;x<=start;x++)for(let y=0;y<ch;y++)if(Math.abs(lum(x,y)-bg)>threshold){top=Math.min(top,y);bottom=Math.max(bottom,y);}
+        if(bottom<top)continue;
+        const r={x:x0+left,y:y0+top,w:width,h:bottom-top+1,text:'date before time',conf:60};
+        const overlapping=[...words,...weak].filter(w=>overlap(w,r)>.25*Math.min(w.w*w.h,r.w*r.h));
+        if(overlapping.some(w=>{
+          const tx=String(w.text||'').trim();
+          return /[A-Za-z]/.test(tx) || /[%]/.test(tx);
+        }))continue;
+        if([...out,...add].some(o=>!o.redact&&overlap(o,r)>.3*Math.min(o.w*o.h,r.w*r.h)&&/[A-Za-z]/.test(String(o.text||''))))continue;
+        mark(r,'DATE','date-before-time','patient');
+      }
+    } catch(e) { console.error(e); }
   }
 
   // Remove duplicate additions and replace kept fragments that are fully covered by a new identifier.
@@ -3113,7 +3407,7 @@ function buildDets(img, spans, heur, failSafe) {
   const f = spans.map(x => (x.redact && !x.tight && /^(NAME|TEXT)$/.test(x.cls) ? {...x, _ow: x.w, w: Math.max(x.w, Math.min(img.w - x.x, x.w + x.h * (/\s/.test(x.text || '') ? (x.cls === 'NAME' ? 1.1 : 0) : 1.6), rightLimit(x) - x.x - x.h * 0.2))} : {...x}));
   // text-like marks that no OCR read explains. v10: covered by default only in the header / footer strip, where patient banners live;
   // elsewhere (depth scale, calipers, readout panels) they are listed switched off so a missed number is not blacked out by guesswork
-  const inStrip = h => !img._screen && ((h.y + h.h / 2) < 0.16 * img.h || (h.y + h.h / 2) > 0.94 * img.h);
+  const inStrip = h => !img._rot && !img._screen && ((h.y + h.h / 2) < 0.16 * img.h || (h.y + h.h / 2) > 0.94 * img.h);
   // v12: an unread mark inside a row of machine readouts ('HI M [PI 11.00] - 3.60') is part of the readout: listed, not covered
   const inReadoutRow = h => { const near = keepR.filter(k => sameLine(h, k) && Math.max(k.x - (h.x + h.w), h.x - (k.x + k.w)) < 2.5 * Math.max(h.h, k.h));
     const left = near.some(k => k.x + k.w <= h.x + h.w * 0.5), right = near.some(k => k.x >= h.x + h.w * 0.5), num = near.some(k => /\d/.test(k.text || ''));
@@ -3485,6 +3779,65 @@ function headerRepair(img, dets) {
         add.push(mkCover(Math.min(...rs.map(r => r.x)), Math.min(...rs.map(r => r.y)), Math.max(...rs.map(r => r.x + r.w)), Math.max(...rs.map(r => r.y + r.h)), 'patient', txt, top.L.h));
       }
     }
+  }
+    // v16: (1) Multi-line split ID numbers (e.g. NHS NO: 943 / 476 / 5919)
+  for (const d of dets) {
+    if (!d.on || d.cls !== 'ID' || !d.raw || d.raw.y > 0.16) continue;
+    if (!/^\d{3,4}$/.test(String(d.text || '').trim())) continue;
+    let curY = d.raw.y + d.raw.h, curX = d.raw.x;
+    for (let step = 0; step < 3; step++) {
+      const below = dets.find(q => !q.on && q.raw && /^\d{3,4}$/.test(String(q.text || '').trim())
+        && Math.abs(q.raw.x - curX) < 0.055 && q.raw.y > curY - 0.005 && q.raw.y - curY < 0.045);
+      if (!below) break;
+      below.on = true; below.keep = false; below.cls = 'ID'; below.cat = 'patient'; below.why = 'multiline-id';
+      curY = below.raw.y + below.raw.h;
+    }
+  }
+  // v16: (2) Non-Latin header-slot name rescue (Arabic, CJK, Cyrillic in top-left header above confirmed DOB/ID)
+  const hasHdrAnchor = dets.some(d => d.on && d.raw && d.raw.y < 0.14 && /^(DATE|ID|PERSONAL)$/.test(d.cls));
+  const hasTopLeftName = dets.some(d => d.on && d.raw && d.raw.y < 0.09 && d.raw.x < 0.45 && /^(NAME|FACILITY)$/.test(d.cls));
+  if (hasHdrAnchor && !hasTopLeftName && img && img.canvas && !img._rot && W >= 300 && H >= 200) {
+    for (const d of dets) {
+      if (!d.on && d.why === 'unread-mark' && d.raw && d.raw.y < 0.08 && d.raw.x < 0.45) {
+        d.on = true; d.keep = false; d.cls = 'NAME'; d.cat = 'patient'; d.why = 'header-nonlatin';
+      }
+    }
+    try {
+      const sx0 = Math.round(W * 0.008), sy0 = Math.round(H * 0.006);
+      const sw = Math.round(W * 0.43), sh = Math.round(H * 0.058);
+      const pctx = img.canvas.getContext('2d', {willReadFrequently: true});
+      const id = pctx.getImageData(sx0, sy0, sw, sh), px = id.data;
+      const bgL = (px[0] + px[1] + px[2]) / 3;
+      let minX = sw, maxX = -1, minY = sh, maxY = -1, inkPx = 0;
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const i = (y * sw + x) * 4;
+          const lum = (px[i] + px[i+1] + px[i+2]) / 3;
+          if (Math.abs(lum - bgL) > 55) {
+            inkPx++;
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+          }
+        }
+      }
+      const bw = maxX - minX + 1, bh = maxY - minY + 1;
+      if (inkPx > 35 && bw >= 22 && bw <= sw * 0.92 && bh >= 8 && bh <= sh * 0.92) {
+        const rx = (sx0 + minX - 4) / W, ry = (sy0 + minY - 3) / H, rw = (bw + 8) / W, rh = (bh + 6) / H;
+        const hitsKeep = dets.some(d => d.keep && d.raw && /^(LABEL|MEAS)$/.test(d.cls) && ((String(d.text||'').trim().length >= 3 && ScanClassifier.inKeep(String(d.text||'').trim())) || /(cm|mm|ml|bpm|hz|%|w\d+d)/i.test(String(d.text||''))) &&
+          Math.max(0, Math.min(rx+rw, d.raw.x+d.raw.w) - Math.max(rx, d.raw.x)) * Math.max(0, Math.min(ry+rh, d.raw.y+d.raw.h) - Math.max(ry, d.raw.y)) > 0.25 * d.raw.w * d.raw.h);
+        if (!hitsKeep) {
+          add.push({id: ++uid, ow: null, key: uidKey(), src: 'ocr', text: 'non-Latin header name', conf: 80, cls: 'NAME', keep: false, cat: 'patient', why: 'header-nonlatin', user: false, on: catOn('patient'),
+            raw: {x: Math.max(0, rx), y: Math.max(0, ry), w: Math.min(1, rw), h: Math.min(1, rh)},
+            x: Math.max(0, rx), y: Math.max(0, ry), w: Math.min(1, rw), h: Math.min(1, rh)});
+        }
+      }
+    } catch (e) {}
+  }
+  // v16: (3) On-sector name rescue (e.g. 'PARKER,' immediately left of confident 'OLIVIA')
+  for (const d of dets) {
+    if (!d.on || d.cls !== 'NAME' || !d.raw || d.raw.y < 0.15 || d.raw.y > 0.85) continue;
+    const prev = dets.find(q => !q.on && q.raw && !q.keep && Math.abs(q.raw.y - d.raw.y) < d.raw.h * 0.7 && d.raw.x - (q.raw.x + q.raw.w) >= -0.01 && d.raw.x - (q.raw.x + q.raw.w) < d.raw.h * 1.8);
+    if (prev) { prev.on = true; prev.keep = false; prev.cls = 'NAME'; prev.cat = 'patient'; prev.why = 'name-neighbor'; }
   }
   if (!add.length) return dets;
   // a kept detection that sits inside a new cover must not veto it later; kept flags only matter for display, masks use d.on
