@@ -1,0 +1,42 @@
+/* Centred feature and academic pages */
+.academic header.site .hd{flex-direction:column;justify-content:center;gap:4px;padding-top:18px;padding-bottom:8px}
+.academic .util{margin:0;justify-content:center;flex-wrap:wrap}
+.academic .guide-hero{text-align:center}
+.academic .crumb,.academic .chips,.academic .hero-acts{justify-content:center}
+.academic .guide-hero h1{text-wrap:balance}
+.academic .lead{max-width:720px;margin-left:auto;margin-right:auto}
+.academic article.guide{max-width:calc(1120px + 2 * var(--side));width:100%;text-align:center}
+.academic article.guide>p,.academic article.guide>ol,.academic article.guide>ul:not(.rel):not(.fgrid),.academic .faq,.academic blockquote{max-width:760px;margin-left:auto;margin-right:auto}
+.academic .ba,.academic .contrast{max-width:900px;margin-left:auto;margin-right:auto}
+.academic article.guide>ul:not(.rel):not(.fgrid){list-style:none;padding:0}
+.academic .steps-a{list-style:none;counter-reset:s;padding:0!important;max-width:none!important;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.academic .steps-a li{counter-increment:s;background:#F2EEE6;border-radius:18px;padding:22px 18px;margin:0}
+.academic .steps-a li::before{content:counter(s);display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:var(--m-chip);color:var(--m-chip-t);font-weight:800;margin-bottom:10px}
+.academic .steps-a li b{display:block}
+.toc{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.academic .toc a{display:inline-flex;align-items:center;min-height:42px;padding:6px 16px;border-radius:999px;background:var(--m-chip);color:var(--m-chip-t);text-decoration:none;font-weight:700;font-size:.95rem}
+.academic .fgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;list-style:none;padding:0;margin:22px 0 0}
+.academic .fgrid li{background:#FCFAF4;border:1px solid rgba(0,0,0,.08);border-radius:18px;padding:24px 20px;margin:0;text-align:center;scroll-margin-top:20px}
+.academic .fgrid h3{margin:0 0 8px;font-size:1.125rem;line-height:1.35}
+.academic .fgrid p{margin:0;color:var(--m-mut);font-size:1rem;line-height:1.55}
+.academic section{scroll-margin-top:20px}
+.academic blockquote{background:var(--m-chip);border-radius:18px;padding:22px 26px;color:var(--m-ink);line-height:1.7;font-size:1.0625rem;overflow-wrap:anywhere}
+.academic .faq summary,.academic .faq details p{text-align:center}
+.academic .faq summary{cursor:pointer}
+.academic .cta{justify-content:center;text-align:center}
+.academic .rel{text-align:center}
+.academic .rel a{display:flex;flex-direction:column;align-items:center;justify-content:center}
+.academic footer.sitefoot .in{justify-content:center;text-align:center}
+.academic footer.sitefoot nav{justify-content:center}
+.academic section h2{margin-bottom:18px}
+.academic .fg-links{margin-top:18px}
+@media(max-width:900px){.academic .fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.academic .fgrid,.academic .steps-a{grid-template-columns:1fr}.academic .fgrid li{padding:20px 18px}}
+
+.academic .guide p.lead{max-width:720px;margin:22px auto 0;text-align:center;text-wrap:balance}
+.academic .guide ul.chips{margin:22px 0 0;padding:0}
+.academic article section>p,.academic article section>ul:not(.steps-a){max-width:760px;margin-left:auto;margin-right:auto}
+.academic article section>ul:not(.steps-a){list-style:none;padding:0}
+.academic article section>ul:not(.steps-a)>li{padding:10px 16px;margin:0 0 8px;background:#F2EEE6;border-radius:12px}
+.academic header.site .hd{gap:10px}
+.academic .faq summary{justify-content:center;position:relative;padding-left:28px;padding-right:28px}

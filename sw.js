@@ -1,7 +1,7 @@
 /* Scan Anonymiser service worker: makes the app work offline.
    It only ever caches and serves this folder's own files (same origin). It never fetches anything else and never sees your scans:
    pictures are opened from your device into page memory and are not requests. */
-const CACHE = 'scan-anonymiser-v2-20261230s';
+const CACHE = 'scan-anonymiser-v2-20261231a';
 const FILES = [
   "./",
   "./alltext.js",
@@ -85,7 +85,7 @@ self.addEventListener('fetch', e => {
       const c = await caches.open(CACHE);
       try {
         const res = await fetch(r, {cache: 'no-cache'});
-        if (res && res.ok) c.put(r, res.clone()).catch(() => {});
+        if (res && res.status === 200 && res.type === 'basic') c.put(new Request(url.origin + url.pathname), res.clone()).catch(() => {});
         return res;
       } catch (err) {
         let hit = await c.match(r, {ignoreSearch: true});
@@ -104,7 +104,7 @@ self.addEventListener('fetch', e => {
     if (hit) return hit;
     try {
       const res = await fetch(r);
-      if (res && res.ok) c.put(r, res.clone()).catch(() => {});
+      if (res && res.status === 200 && res.type === 'basic') c.put(new Request(url.origin + url.pathname), res.clone()).catch(() => {});
       return res;
     } catch (err) {
       return new Response('Offline, and this file is not in the app cache.', {status: 504, headers: {'Content-Type': 'text/plain'}});

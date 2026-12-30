@@ -20,7 +20,7 @@
     nhs_gdpr: {
       id: 'nhs_gdpr',
       label: 'UK NHS / GDPR Strict',
-      desc: 'Strict UK GDPR erasure: strips all identifiers, clinics & metadata; audit certificate ready.',
+      desc: 'Strict UK GDPR profile: removes identifiers, clinics & metadata; audit record ready.',
       blankClinic: true,
       blankSono: true,
       redactionStyle: 'black',
@@ -467,7 +467,7 @@
       complianceProfile: prof.label,
       complianceProfileId: prof.id,
       redactionStyle: cfg.redactionStyle,
-      processingLocation: '100% On-Device (Browser Memory)',
+      processingLocation: 'On-Device (Browser Memory)',
       bytesUploadedToServer: 0,
       metadataStripped: true,
       totalFilesProcessed: items.length,
@@ -505,16 +505,16 @@
 
     page.drawText('JUSTREMOVENAMES', { x: 44, y, size: 11, font: fontBold, color: grey });
     y -= 26;
-    page.drawText('On-Device Redaction Audit Certificate', { x: 44, y, size: 20, font: fontBold, color: ink });
+    page.drawText('On-Device Redaction Audit Record', { x: 44, y, size: 20, font: fontBold, color: ink });
     y -= 20;
-    page.drawText('GDPR / HIPAA Verifiable Processing Attestation · Zero Bytes Uploaded', { x: 44, y, size: 10, font: fontReg, color: grey });
+    page.drawText('Processed on your device; local files are not uploaded · Review before sharing', { x: 44, y, size: 10, font: fontReg, color: grey });
 
     y -= 22;
     page.drawRectangle({ x: 44, y: y - 78, width: width - 88, height: 78, color: paleGreen, borderColor: rgb(1 / 255, 211 / 255, 136 / 255), borderWidth: 1 });
     const metaRows = [
       ['Certificate ID:', rec.certificateId, 'Timestamp (UTC):', rec.generatedAtUtc],
       ['Compliance Profile:', rec.complianceProfile, 'Redaction Style:', rec.redactionStyle.toUpperCase()],
-      ['Files Processed:', String(rec.totalFilesProcessed) + ' (' + rec.totalRedactionsApplied + ' redactions)', 'Server Upload:', '0 bytes (100% On-Device)']
+      ['Files Processed:', String(rec.totalFilesProcessed) + ' (' + rec.totalRedactionsApplied + ' redactions)', 'Server Upload:', 'None (on-device)']
     ];
     let my = y - 22;
     for (const row of metaRows) {
@@ -540,10 +540,10 @@
       y -= 54;
     }
 
-    page.drawText('Attestation: Redaction, pixel flattening, and metadata erasure ran locally inside the user browser. No source files were transmitted.', {
+    page.drawText('Note: Redaction, pixel flattening, and metadata erasure ran on your device. Local files were not uploaded; review before sharing.', {
       x: 44, y: 42, size: 8, font: fontReg, color: grey
     });
-    page.drawText('justremovenames.com · Verifiable on-device anonymisation', {
+    page.drawText('justremovenames.com · On-device redaction record (review before sharing)', {
       x: 44, y: 28, size: 8, font: fontBold, color: grey
     });
 
@@ -618,7 +618,7 @@
       page.drawRectangle({ x: 0, y: H - 8, width: W, height: 8, color: green });
 
       page.drawText(title, { x: 40, y: H - 42, size: 16, font: fontBold, color: ink });
-      page.drawText('Anonymised · Zero Patient Identifiers · Page ' + (p + 1) + ' of ' + totalPages, {
+      page.drawText('Anonymised on your device · Review before sharing · Page ' + (p + 1) + ' of ' + totalPages, {
         x: 40, y: H - 58, size: 9, font: fontReg, color: grey
       });
 
